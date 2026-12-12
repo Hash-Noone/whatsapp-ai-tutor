@@ -60,7 +60,8 @@ const validText = (value, max) => typeof value === 'string' && value.trim().leng
 const validRef = (value, sources) => Number.isInteger(value) && value >= 1 && value <= sources.length;
 
 export function createTutor({ retrieve, ai, maxSessions = 2000 }) {
-  const sessions = new Map();
+  const whatsappSessions = new Map();
+  const simulatorSessions = new Map();
   const queues = new Map();
 
   async function generate(prompt, input, sources, schema) {
@@ -130,6 +131,7 @@ export function createTutor({ retrieve, ai, maxSessions = 2000 }) {
   }
 
   async function handle(id, text) {
+    const sessions = id.startsWith('simulator:') ? simulatorSessions : whatsappSessions;
     let session = sessions.get(id);
     if (!session) {
       if (sessions.size >= maxSessions) sessions.delete(sessions.keys().next().value);

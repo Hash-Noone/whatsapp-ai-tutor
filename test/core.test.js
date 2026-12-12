@@ -88,3 +88,11 @@ test('offline tutor cites extracts and offers a first question without Gemini', 
   assert.match((await reply('student', 'What is RAG?'))[0], /From the curated courses/);
   assert.match((await reply('student', 'quiz rag'))[0], /Which term completes this course excerpt/);
 });
+
+test('simulator session churn does not evict an active WhatsApp lesson', async () => {
+  const { reply } = createTutor({ retrieve: async () => sources, maxSessions: 1 });
+  await reply('whatsapp:123456789', 'learn rag');
+  await reply('simulator:first', 'menu');
+  await reply('simulator:second', 'menu');
+  assert.match((await reply('whatsapp:123456789', 'ready'))[0], /Question 1\/3/);
+});
