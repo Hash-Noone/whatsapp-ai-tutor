@@ -16,6 +16,14 @@ npm start
 
 Open [http://localhost:3000](http://localhost:3000). Try **What is RAG?**, **learn rag** (then **ready**), or **quiz agents** (then answer **A**, **B**, **C**, or **D**). Send **topics**, **score**, **menu**, or **reset** at any time.
 
+## XP, daily tasks, and streaks
+
+Earn 3 XP for asking a question, 12 XP for finishing a lesson (reply **ready**), 2 XP for an incorrect quiz answer or 5 XP for a correct one, and 10 XP for completing a quiz. You can climb all 15 levels, from Novice to Black Diamond, without taking a lesson. Use **level** or **profile** to see your rank, XP to the next level, and daily streak.
+
+Use **daily** to see three rotating tasks and their XP bonuses. Tasks reset at local midnight; each additional consecutive day of use earns 5 XP. The server defaults to Africa/Lagos time; override it with the IANA timezone in `TUTOR_TIME_ZONE`.
+
+XP, rank, and streak are stored in `~/.whatsapp-ai-tutor/data/progress.json` by default. Set `TUTOR_PROGRESS_PATH` to an ignored or external file on a persistent volume for hosting. Run a single app instance against this file and keep it private: WhatsApp profiles are keyed by phone number. In the simulator, the profile stays with the browser; clearing site data loses access to it. **reset** clears both session and saved progression for that profile.
+
 Without Gemini, Q&A and lessons show cited course extracts and quizzes use fill-in-the-blank multiple choice. With Gemini, the bot generates grounded answers and concept quizzes; retrieval combines Gemini embeddings and keyword ranking when the index has vectors. If embedding quota is exhausted, ingestion can publish a keyword-only index; rerun it with a Gemini key and restart to load an embedded index.
 
 ## Course curation
@@ -38,7 +46,7 @@ Ingestion reuses cached revisions; move the ignored `.cache/repos/` directory as
 
 ## Preview hosting
 
-Install with `npm ci`, generate `data/index.json` using `npm run ingest` during setup (or supply the prebuilt index through the deployment runtime), and start with `npm start`. The server listens on the platform's `PORT` and defaults to `0.0.0.0:3000`; `/healthz` checks server availability. Set `GEMINI_API_KEY` through secret management, not in the repository. Keep preview access restricted to intended testers to protect API quota. Simulator progress is per tab and in memory; restarting the server clears it.
+Install with `npm ci`, generate `data/index.json` using `npm run ingest` during setup (or supply the prebuilt index through the deployment runtime), and start with `npm start`. The server listens on the platform's `PORT` and defaults to `0.0.0.0:3000`; `/healthz` checks server availability. Set `GEMINI_API_KEY` through secret management, not in the repository. Keep preview access restricted to intended testers to protect API quota. Active lessons, quizzes, and the session score are in memory and clear on restart.
 
 ## Meta WhatsApp Cloud API
 
@@ -47,7 +55,7 @@ Install with `npm ci`, generate `data/index.json` using `npm run ingest` during 
 3. Expose the server through your own HTTPS URL and set the WhatsApp callback to `https://YOUR_HOST/webhook` with that same verify token. Subscribe to the **messages** field for the WhatsApp Business Account.
 4. Send **menu** from the allowed number. The server verifies each inbound payload signature before processing text messages and sends replies through the Graph API. With Gemini enabled, learner messages and selected course excerpts are sent to Gemini; phone numbers are not.
 
-This version keeps WhatsApp progress and webhook deduplication in memory. It acknowledges messages on receipt and logs asynchronous send failures; a production rollout needing durable progress or guaranteed retry delivery should use a persistent store and queue.
+This version keeps active WhatsApp lessons, quizzes, session scores, and webhook deduplication in memory. It acknowledges messages on receipt and logs asynchronous send failures; a production rollout needing guaranteed retry delivery should use a persistent queue.
 
 ## Tests
 

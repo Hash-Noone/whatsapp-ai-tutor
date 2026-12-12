@@ -4,7 +4,8 @@ const input = document.querySelector('#message');
 const send = document.querySelector('#send');
 const status = document.querySelector('#status');
 const actions = [...document.querySelectorAll('[data-message]')];
-let sessionId;
+const sessionKey = 'ai-tutor.session';
+let sessionId = localStorage.getItem(sessionKey) || undefined;
 let busy = false;
 
 function append(text, kind = '') {
@@ -52,6 +53,7 @@ async function reply(message) {
     const result = await response.json();
     if (!response.ok) throw new Error(result.error);
     sessionId = result.sessionId;
+    localStorage.setItem(sessionKey, sessionId);
     pending.remove();
     for (const text of result.replies) append(text);
   } catch {

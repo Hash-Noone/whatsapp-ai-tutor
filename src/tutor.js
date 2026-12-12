@@ -1,4 +1,5 @@
 import { topics } from './courses.js';
+import { createProgress } from './progress.js';
 
 const letters = 'ABCD';
 const menu = [
@@ -8,6 +9,8 @@ const menu = [
   '• quiz agents — skip the lesson and start testing',
   '• topics — list all course topics',
   '• score — view your progress in this session',
+  '• level / profile — see XP, rank, and daily streak',
+  '• daily — see today’s tasks and XP rewards',
   '• reset — clear progress and start over',
 ].join('\n');
 const noSources = 'I couldn’t find supporting material in the curated courses. Try a more specific AI engineering question or type topics.';
@@ -60,7 +63,7 @@ const validText = (value, max) => typeof value === 'string' && value.trim().leng
 const validRef = (value, sources) => Number.isInteger(value) && value >= 1 && value <= sources.length;
 const isLayout = ({ text }) => /^\s*<table\b/i.test(text);
 
-export function createTutor({ retrieve, ai, maxSessions = 2000 }) {
+export function createTutor({ retrieve, ai, maxSessions = 2000, progress = createProgress() }) {
   const whatsappSessions = new Map();
   const simulatorSessions = new Map();
   const queues = new Map();
@@ -119,7 +122,7 @@ export function createTutor({ retrieve, ai, maxSessions = 2000 }) {
     return questionText(session.quiz);
   }
 
-  function grade(session, choice) {
+  function grade(session, choice, award) {
     const quiz = session.quiz;
     const item = quiz.questions[quiz.at];
     const correct = letters.indexOf(choice) === item.answer;
@@ -127,6 +130,8 @@ export function createTutor({ retrieve, ai, maxSessions = 2000 }) {
     session.correct += Number(correct);
     session.answered++;
     quiz.at++;
+    const finished = quiz.at === quiz.questions.length;
+    award(correct ? 'correct' : 'answer', ...(finished ? [quiz.correct === quiz.questions.length ? 'perfect' : 'quiz'] : []));
     const feedback = (correct ? '✓ Correct!' : 'Not quite. The answer is *' + letters[item.answer] + '*.') +
       '\n' + item.options[item.answer] + '\n\n' + item.explanation + ' [' + item.source + ']\n\n' +
       citations(quiz.sources, [item.source]);
@@ -136,7 +141,7 @@ export function createTutor({ retrieve, ai, maxSessions = 2000 }) {
     return [feedback, '*Quiz complete: ' + quiz.correct + '/' + quiz.questions.length + '*\nType score for progress or topics to choose what’s next.'];
   }
 
-  async function handle(id, text) {
+  async function handle(id, text, award) {
     const sessions = id.startsWith('simulator:') ? simulatorSessions : whatsappSessions;
     let session = sessions.get(id);
     if (!session) {
@@ -154,13 +159,20 @@ export function createTutor({ retrieve, ai, maxSessions = 2000 }) {
     if (command === 'score' || command === 'progress') {
       return ['*Your progress*\n' + session.correct + '/' + session.answered + ' answers correct\n' + session.completed + ' quizzes completed'];
     }
+    if (command === 'level' || command === 'profile') return [progress.profile(id)];
+    if (command === 'daily') return [progress.daily(id)];
     if (command === 'reset') {
       sessions.delete(id);
+      progress.reset(id);
       return ['Progress cleared.', menu];
     }
-    if (session.quiz && /^[a-d]$/i.test(command)) return grade(session, command.toUpperCase());
+    if (session.quiz && /^[a-d]$/i.test(command)) return grade(session, command.toUpperCase(), award);
     if (session.lesson && ['ready', 'quiz'].includes(command)) {
       const { topic, sources } = session.lesson;
+      if (!session.lesson.completed) {
+        session.lesson.completed = true;
+        award('lesson');
+      }
       return [await startQuiz(session, topic, sources)];
     }
     const match = command.match(/^(learn|quiz)(?:\s+(.+))?$/);
@@ -178,13 +190,20 @@ export function createTutor({ retrieve, ai, maxSessions = 2000 }) {
     }
     if (command === 'ready') return ['Start with learn <topic>, or try quiz <topic> to go straight to testing.'];
     if (/^[a-d]$/i.test(command)) return ['No active question. Send quiz <topic> or type topics.'];
+    award('question');
     const sources = await retrieve(text);
     return [sources.length ? (await writeAnswer({ question: text }, sources, false)).text : noSources];
   }
 
   return {
     reply(id, text) {
-      const pending = (queues.get(id) ?? Promise.resolve()).catch(() => {}).then(() => handle(id, text));
+      const pending = (queues.get(id) ?? Promise.resolve()).catch(() => {}).then(async () => {
+        const rewards = [progress.record(id)];
+        const replies = await handle(id, text, (...events) => rewards.push(progress.record(id, events)));
+        const summary = rewards.filter(Boolean).join('\n');
+        if (summary && text.trim().toLowerCase() !== 'reset') replies[0] += '\n\n' + summary;
+        return replies;
+      });
       queues.set(id, pending);
       return pending.finally(() => {
         if (queues.get(id) === pending) queues.delete(id);
