@@ -71,8 +71,15 @@ export function createRateLimiter({
 
     bucket.count += 1;
     globalBucket.count += 1;
-    const remaining = Math.max(0, Math.min(max - bucket.count, globalMax > 0 ? globalMax - globalBucket.count : Infinity));
-    const reset = Math.max(1, Math.ceil((bucket.resetAt - current) / 1000));
+    const ipRemaining = max - bucket.count;
+    const globalRemaining = globalMax > 0 ? globalMax - globalBucket.count : Infinity;
+    const remaining = Math.max(0, Math.min(ipRemaining, globalRemaining));
+    const resetAt = ipRemaining < globalRemaining
+      ? bucket.resetAt
+      : globalRemaining < ipRemaining
+        ? globalBucket.resetAt
+        : Math.max(bucket.resetAt, globalBucket.resetAt);
+    const reset = Math.max(1, Math.ceil((resetAt - current) / 1000));
     res.set('RateLimit-Limit', String(max));
     res.set('RateLimit-Remaining', String(remaining));
     res.set('RateLimit-Reset', String(reset));

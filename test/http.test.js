@@ -393,13 +393,36 @@ test('simulator enforces per-IP and global rate limits without blocking healthz 
   });
   assert.equal((await postBounded('203.0.113.10')).status, 200);
   t2 += 30_000;
-  assert.equal((await postBounded('203.0.113.11')).status, 200);
+  const globalLast = await postBounded('203.0.113.11');
+  assert.equal(globalLast.status, 200);
+  assert.equal(globalLast.headers.get('ratelimit-remaining'), '0');
+  // Global bucket resets in 30s, IP bucket resets in 60s -> constraining reset is 60s (tie at 0)
+  assert.equal(globalLast.headers.get('ratelimit-reset'), '60');
   // Global quota is now full; rejected traffic from new IPs must not evict 203.0.113.11
   assert.equal((await postBounded('203.0.113.12')).status, 429);
   assert.equal((await postBounded('203.0.113.13')).status, 429);
   // Advance past global window (60s) while 203.0.113.11's per-IP window (90s) is still active
   t2 += 30_000;
   assert.equal((await postBounded('203.0.113.11')).status, 429);
+
+  // When a request consumes the last global slot with IP quota still left, RateLimit-Reset reports the global reset
+  let t3 = 3_000_000;
+  const globalCapped = await startServer(t, {
+    tutor,
+    trustProxy: 1,
+    simulator: { rateLimit: { windowMs: 60_000, max: 5, globalMax: 2, now: () => t3 } },
+  });
+  const postGlobal = (ip) => fetch(globalCapped + '/api/simulate', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-forwarded-for': ip },
+    body: JSON.stringify({ message: 'menu' }),
+  });
+  assert.equal((await postGlobal('203.0.113.20')).status, 200);
+  t3 += 45_000;
+  const lastGlobalSlot = await postGlobal('203.0.113.21');
+  assert.equal(lastGlobalSlot.status, 200);
+  assert.equal(lastGlobalSlot.headers.get('ratelimit-remaining'), '0');
+  assert.equal(lastGlobalSlot.headers.get('ratelimit-reset'), '15');
 });
 
 test('simulator can be disabled via config while keeping healthz and webhook active', async (t) => {
