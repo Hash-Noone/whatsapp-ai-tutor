@@ -11,12 +11,31 @@ const sources = ['Retrieval', 'Generation', 'Evaluation'].map((title, i) => ({
   text: title + ' lets a retrieval augmented language model consult an evidence corpus before producing an answer.',
 }));
 
-test('curation allowlists ten courses, English paths and notebooks but not translations or licenses', () => {
-  assert.equal(courses.length, 10);
+test('curation allowlists twelve courses, English paths and notebooks but not translations or licenses', () => {
+  assert.equal(courses.length, 12);
   assert(courses[0][2].test('chapters/en/chapter1/2.mdx'));
   assert(!courses[0][2].test('chapters/es/chapter1/2.mdx'));
   assert(courses[6][2].test('prompt_engineering_interactive_tutorial/Anthropic 1P/10.2_Appendix_Tool Use.ipynb'));
   assert(courses.every(([, , include]) => !include.test('LICENSE.md')));
+});
+
+test('chatbot curation selects only the intended lessons and supports learn and quiz commands', async () => {
+  const chatbotCourses = courses.filter(([, topic]) => topic === 'chatbots');
+  assert.deepEqual(chatbotCourses.map(([repo]) => repo), ['langchain-ai/langchain-academy', 'gradio-app/gradio']);
+  assert(chatbotCourses[0][2].test('module-2/chatbot-external-memory.ipynb'));
+  assert(chatbotCourses[1][2].test('guides/05_chatbots/01_creating-a-chatbot-fast.md'));
+  assert(!chatbotCourses[0][2].test('module-1/deployment.ipynb'));
+  assert(!chatbotCourses[1][2].test('guides/05_chatbots/unrelated.md'));
+
+  const { reply } = createTutor({ retrieve: async (query, topic) => {
+    assert.equal(query, 'Chatbots');
+    assert.equal(topic, 'chatbots');
+    return sources.map((source) => ({ ...source, topic }));
+  } });
+  assert.match((await reply('learner', 'topics'))[0], /chatbots — Chatbots/);
+  assert.match((await reply('learner', 'learn chatbots'))[0], /Mini lesson: Chatbots/);
+  assert.match((await reply('learner', 'ready'))[0], /Chatbots · Question 1\/3/);
+  assert.match((await reply('tester', 'quiz chatbots'))[0], /Chatbots · Question 1\/3/);
 });
 
 test('notebook Markdown and section titles survive chunking; output and images do not', () => {

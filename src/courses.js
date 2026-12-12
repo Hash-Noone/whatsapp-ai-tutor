@@ -8,6 +8,7 @@ export const topics = {
   'llms-from-scratch': 'Building LLMs from scratch',
   genai: 'GenAI foundations',
   systems: 'AI engineering systems',
+  chatbots: 'Chatbots',
 };
 
 export const courses = [
@@ -21,4 +22,6 @@ export const courses = [
   ['rasbt/LLMs-from-scratch', 'llms-from-scratch', /^ch0[2-7]\/(?:01_main-chapter-code\/ch0[2-7]\.ipynb|README\.md)$/],
   ['microsoft/generative-ai-for-beginners', 'genai', /^0[1-9]-[^/]+\/README\.md$/],
   ['chiphuyen/aie-book', 'systems', /^(?:chapter-summaries|case-studies|study-notes|misalignment|appendix)\.md$/],
+  ['langchain-ai/langchain-academy', 'chatbots', /^module-2\/(?:chatbot-external-memory|chatbot-summarization|trim-filter-messages)\.ipynb$/],
+  ['gradio-app/gradio', 'chatbots', /^guides\/05_chatbots\/(?:01_creating-a-chatbot-fast|04_creating-a-custom-chatbot-with-blocks|05_chatbot-specific-events)\.md$/],
 ];

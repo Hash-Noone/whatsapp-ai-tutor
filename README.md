@@ -41,6 +41,9 @@ The English path allowlists and topic labels live in [src/courses.js](src/course
 | llms-from-scratch | [LLMs from Scratch](https://github.com/rasbt/LLMs-from-scratch) |
 | genai | [Microsoft Generative AI for Beginners](https://github.com/microsoft/generative-ai-for-beginners) |
 | systems | [AI Engineering](https://github.com/chiphuyen/aie-book) |
+| chatbots | [LangChain Academy](https://github.com/langchain-ai/langchain-academy) (MIT; conversation memory and summarization), [Gradio](https://github.com/gradio-app/gradio) (Apache-2.0; chatbot interfaces, streaming, and message events) |
+
+Try **learn chatbots** for a lesson or **quiz chatbots** to start testing right away.
 
 Ingestion reuses cached revisions; move the ignored `.cache/repos/` directory aside before ingesting if you want fresh upstream revisions. Neither the cloned materials nor the generated index is tracked.
 
