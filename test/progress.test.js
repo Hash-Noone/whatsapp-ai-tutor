@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createProgress, levels } from '../src/progress.js';
@@ -15,6 +15,17 @@ test('the fifteen named levels are in order with strictly increasing XP gaps', (
   for (let index = 2; index < levels.length; index++) {
     assert(levels[index].xp - levels[index - 1].xp > levels[index - 1].xp - levels[index - 2].xp);
   }
+});
+
+test('zero-XP profiles are not written to the progression file', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'ai-tutor-test-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, 'progress.json');
+  const progress = createProgress({ path });
+  progress.record('simulator:menu-only');
+  assert(!existsSync(path));
+  progress.record('simulator:learner', ['question']);
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(path, 'utf8'))), ['simulator:learner']);
 });
 
 test('daily tasks rotate at Lagos midnight and streaks persist, continue once, and break after a missed day', (t) => {

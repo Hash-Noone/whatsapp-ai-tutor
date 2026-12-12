@@ -36,13 +36,13 @@ export function createProgress({ path, timeZone = 'Africa/Lagos', now = () => ne
       if (error.code !== 'ENOENT') throw error;
     }
   }
-  const users = new Map(Object.entries(saved));
+  const users = new Map(Object.entries(saved).filter(([, user]) => user.xp > 0));
 
   function persist() {
     if (!path) return;
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     const temporary = path + '.tmp';
-    writeFileSync(temporary, JSON.stringify(Object.fromEntries(users)), { mode: 0o600 });
+    writeFileSync(temporary, JSON.stringify(Object.fromEntries([...users].filter(([, user]) => user.xp > 0))), { mode: 0o600 });
     renameSync(temporary, path);
   }
 
@@ -91,7 +91,7 @@ export function createProgress({ path, timeZone = 'Africa/Lagos', now = () => ne
     }
     user.xp += gain;
     users.set(id, user);
-    persist();
+    if (user.xp > 0) persist();
     const level = currentLevel(user.xp);
     return [
       gain ? '*+' + gain + ' XP*' : '',
@@ -120,7 +120,8 @@ export function createProgress({ path, timeZone = 'Africa/Lagos', now = () => ne
       }), 'Tasks reset at midnight (' + timeZone + ').'].join('\n');
     },
     reset(id) {
-      if (users.delete(id)) persist();
+      const user = users.get(id);
+      if (users.delete(id) && user.xp > 0) persist();
     },
   };
 }
