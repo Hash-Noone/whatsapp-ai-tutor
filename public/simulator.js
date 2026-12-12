@@ -5,7 +5,10 @@ const send = document.querySelector('#send');
 const status = document.querySelector('#status');
 const actions = [...document.querySelectorAll('[data-message]')];
 const sessionKey = 'ai-tutor.session';
-let sessionId = localStorage.getItem(sessionKey) || undefined;
+let sessionId;
+try {
+  sessionId = sessionStorage.getItem(sessionKey) || undefined;
+} catch {}
 let busy = false;
 
 function append(text, kind = '') {
@@ -53,7 +56,9 @@ async function reply(message) {
     const result = await response.json();
     if (!response.ok) throw new Error(result.error);
     sessionId = result.sessionId;
-    localStorage.setItem(sessionKey, sessionId);
+    try {
+      sessionStorage.setItem(sessionKey, sessionId);
+    } catch {}
     pending.remove();
     for (const text of result.replies) append(text);
   } catch {

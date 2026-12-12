@@ -22,7 +22,7 @@ Earn 3 XP for asking a question, 12 XP for finishing a lesson (reply **ready**),
 
 Use **daily** to see three rotating tasks and their XP bonuses. Tasks reset at local midnight; each additional consecutive day of use earns 5 XP. The server defaults to Africa/Lagos time; override it with the IANA timezone in `TUTOR_TIME_ZONE`.
 
-XP, rank, and streak are stored in `~/.whatsapp-ai-tutor/data/progress.json` by default. Set `TUTOR_PROGRESS_PATH` to an ignored or external file on a persistent volume for hosting. Run a single app instance against this file and keep it private: WhatsApp profiles are keyed by phone number. In the simulator, the profile stays with the browser; clearing site data loses access to it. **reset** clears both session and saved progression for that profile.
+XP, rank, and streak are stored in `~/.whatsapp-ai-tutor/data/progress.json` by default. Set `TUTOR_PROGRESS_PATH` to an ignored or external file on a persistent volume for hosting. Run a single app instance against this file and keep it private: WhatsApp profiles are keyed by phone number. In the simulator, independent tabs have separate profiles; reloading an existing tab retains its profile when browser storage is available. **reset** clears both session and saved progression for that profile.
 
 Without Gemini, Q&A and lessons show cited course extracts and quizzes use fill-in-the-blank multiple choice. With Gemini, the bot generates grounded answers and concept quizzes; retrieval combines Gemini embeddings and keyword ranking when the index has vectors. If embedding quota is exhausted, ingestion can publish a keyword-only index; rerun it with a Gemini key and restart to load an embedded index.
 
