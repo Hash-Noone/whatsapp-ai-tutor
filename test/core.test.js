@@ -297,3 +297,12 @@ test('offline excerpts keep prose that precedes code with attributes and compari
   const { reply } = createTutor({ retrieve: async () => [{ ...sources[0], text }] });
   assert.match((await reply('student', 'What is scoring?'))[0], /Explain the scoring step/);
 });
+
+test('an option that is itself a question can be chosen by its text', async () => {
+  const ai = { generate: async () => ({ questions: [0, 1, 2].map((n) => ({
+    question: 'Which question does step ' + n + ' ask?', options: ['Is it relevant?', 'Is it fast?', 'Is it cheap?', 'Is it new?'],
+    answer: 0, explanation: 'Relevance first.', source: 1 })) }) };
+  const { reply } = createTutor({ retrieve: async () => sources, ai });
+  await reply('student', 'quiz rag');
+  assert.match((await reply('student', 'is it relevant?'))[0], /Correct/);
+});

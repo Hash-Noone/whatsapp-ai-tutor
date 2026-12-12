@@ -83,11 +83,11 @@ const isLayout = (source) => /^\s*<table\b/i.test(source.text) || (source.text.m
 const choicePattern = /^(?:(?:my\s+)?(?:answer|option|choice)(?:\s+is)?\s*|i\s+(?:choose|pick|think(?:\s+it'?s)?)\s+|it'?s\s+)?[([]?([a-d])[)\].:!]?$/i;
 
 function parseChoice(command, item) {
-  if (command.endsWith('?')) return null;
   const letter = command.match(choicePattern)?.[1];
   if (letter) return letter.toUpperCase();
   const index = item.options.findIndex((option) => normalize(option) === normalize(command));
-  return index >= 0 ? letters[index] : null;
+  if (index < 0 || (command.endsWith('?') && !item.options[index].trim().endsWith('?'))) return null;
+  return letters[index];
 }
 
 const position = (quiz) => topics[quiz.topic] + ' quiz at question ' + (quiz.at + 1) + '/' + quiz.questions.length;
