@@ -142,8 +142,13 @@ export function createTutor({ retrieve, ai, maxSessions = 2000, progress = creat
     return [feedback, '*Quiz complete: ' + quiz.correct + '/' + quiz.questions.length + '*\nType score for progress or topics to choose what’s next.'];
   }
 
-  async function handle(id, text, award) {
+  async function handle(id, text, command, award) {
     const sessions = id.startsWith('simulator:') ? simulatorSessions : whatsappSessions;
+    if (command === 'reset') {
+      progress.reset(id);
+      sessions.delete(id);
+      return ['Progress cleared.', menu];
+    }
     let session = sessions.get(id);
     if (!session) {
       if (sessions.size >= maxSessions) sessions.delete(sessions.keys().next().value);
@@ -152,7 +157,6 @@ export function createTutor({ retrieve, ai, maxSessions = 2000, progress = creat
     sessions.delete(id);
     sessions.set(id, session);
 
-    const command = text.trim().toLowerCase();
     if (['menu', 'help', 'hi', 'hello', 'start'].includes(command)) return [menu];
     if (command === 'topics') return ['*Course topics*\n\n' + Object.entries(topics)
       .map(([slug, title]) => '• ' + slug + ' — ' + title).join('\n') +
@@ -162,17 +166,12 @@ export function createTutor({ retrieve, ai, maxSessions = 2000, progress = creat
     }
     if (command === 'level' || command === 'profile') return [progress.profile(id)];
     if (command === 'daily') return [progress.daily(id)];
-    if (command === 'reset') {
-      sessions.delete(id);
-      progress.reset(id);
-      return ['Progress cleared.', menu];
-    }
     if (session.quiz && /^[a-d]$/i.test(command)) return grade(session, command.toUpperCase(), award);
     if (session.lesson && ['ready', 'quiz'].includes(command)) {
       const { topic, sources } = session.lesson;
       if (!session.lesson.completed) {
-        session.lesson.completed = true;
         award('lesson');
+        session.lesson.completed = true;
       }
       return [await startQuiz(session, topic, sources)];
     }
@@ -200,10 +199,11 @@ export function createTutor({ retrieve, ai, maxSessions = 2000, progress = creat
   return {
     reply(id, text) {
       const pending = (queues.get(id) ?? Promise.resolve()).catch(() => {}).then(async () => {
-        const rewards = [progress.record(id)];
-        const replies = await handle(id, text, (...events) => rewards.push(progress.record(id, events)));
+        const command = text.trim().toLowerCase();
+        const rewards = command === 'reset' ? [] : [progress.record(id)];
+        const replies = await handle(id, text, command, (...events) => rewards.push(progress.record(id, events)));
         const summary = rewards.filter(Boolean).join('\n');
-        if (summary && text.trim().toLowerCase() !== 'reset') replies[0] += '\n\n' + summary;
+        if (summary) replies[0] += '\n\n' + summary;
         return replies;
       });
       queues.set(id, pending);
