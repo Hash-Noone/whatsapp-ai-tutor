@@ -208,7 +208,10 @@ export function createTutor({ retrieve, ai, maxSessions = 2000, progress = creat
         session.lesson.completed = true;
         award('lesson');
       }
-      return [await startQuiz(session, topic, sources)];
+      const started = await startQuiz(session, topic, sources);
+      if (session.quiz) return [started];
+      const fresh = await retrieve(topics[topic], topic);
+      return [fresh.length ? await startQuiz(session, topic, fresh) : started];
     }
     if (match) {
       if (!topic) return ['Choose a topic from topics, then send ' + match[1] + ' <topic>.'];

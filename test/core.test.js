@@ -273,3 +273,11 @@ test('a question about an option is answered instead of graded', async () => {
   assert.doesNotMatch(answer, /Correct|Not quite/);
   assert.match((await reply('student', 'score'))[0], /question 1\/3 \(0 correct/);
 });
+
+test('a lesson with too few usable extracts still leads into a quiz on the topic', async () => {
+  const fragment = { ...sources[0], title: 'Promo', text: '<CourseCard title="More" href="https://example.com" />' };
+  let calls = 0;
+  const { reply } = createTutor({ retrieve: async () => (calls++ ? sources : [sources[0], fragment]) });
+  await reply('student', 'learn rag');
+  assert.match((await reply('student', 'ready'))[0], /Question 1\/3/);
+});
