@@ -53,6 +53,9 @@ function truncate(text, max) {
 
 function excerpt(source, max = 460) {
   const text = source.text
+    .replace(/^[^<>]*="[^<>]*\/?>/, ' ')
+    .replace(/<[A-Za-z][^>]*$/, ' ')
+    .replace(/<[A-Za-z][\w.]*\s(?:[^<>{}]|\{[^{}]*\})*\/?>/g, ' ')
     .replace(/!?\[\]\([^)]*\)|!\[[^\]]*\]\([^)]*\)/g, ' ')
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
     .replace(/<\/?[a-z][\w-]*(?:\s[^<>]*)?\/?>|<[A-Z][\w.]*(?:\s[^<>]*|\s*\/)>|<\/[A-Z][\w.]*>/g, ' ')
@@ -75,7 +78,8 @@ function questionText(quiz) {
 
 const validText = (value, max) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
 const validRef = (value, sources) => Number.isInteger(value) && value >= 1 && value <= sources.length;
-const isLayout = ({ text }) => /^\s*<table\b/i.test(text) || (text.match(/\|/g) ?? []).length >= 6;
+const isLayout = (source) => /^\s*<table\b/i.test(source.text) || (source.text.match(/\|/g) ?? []).length >= 6 ||
+  excerpt(source, 330).length < 60;
 const choicePattern = /^(?:(?:my\s+)?(?:answer|option|choice)(?:\s+is)?\s*|i\s+(?:choose|pick|think(?:\s+it'?s)?)\s+|it'?s\s+)?[([]?([a-d])[)\].:!]?$/i;
 
 function parseChoice(command, item) {

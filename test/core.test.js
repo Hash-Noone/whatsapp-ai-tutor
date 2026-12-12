@@ -254,3 +254,13 @@ test('offline quizzes vary answer positions and avoid giveaways, markup, and ove
   assert.match(lesson, /such as <Instruction> insert/);
   assert(new Set(positions).size > 1);
 });
+
+test('offline lessons drop JSX components split across chunks so the lesson quiz still starts', async () => {
+  const fragment = { ...sources[0], title: 'Promo', text: 'href="https://academy.example/course"\n    level="Intermediate"\n    duration="5 hours"\n  />\n</CoursesSection>\n\n<CoursePromo\n  title="Explore All Courses"\n  icon={<CodeIcon />}\n/>' };
+  const tail = { ...sources[1], text: sources[1].text + '\n\n<CoursesSection title="Related">\n  <CourseCard\n    tag="Course"\n    description="Learn more."' };
+  const { reply } = createTutor({ retrieve: async () => [sources[0], fragment, tail, sources[2]] });
+  const [lesson] = await reply('student', 'learn rag');
+  assert.doesNotMatch(lesson, /href=|level=|\/>|<Course|Related/);
+  assert(lesson.includes(sources[2].text));
+  assert.match((await reply('student', 'ready'))[0], /Question 1\/3/);
+});
