@@ -281,8 +281,10 @@ function fallbackQuiz(sources) {
   const used = new Set();
   for (const [index, sample] of samples.entries()) {
     if (!sample || sample.length < 60) continue;
+    const scarce = (word) => terms.some((list, other) => other > index && list.includes(word) &&
+      list.filter((candidate) => !used.has(candidate)).length === 1);
     const word = terms[index].filter((candidate) => !used.has(candidate))
-      .sort((a, b) => spread(b) - spread(a) || b.length - a.length)[0];
+      .sort((a, b) => scarce(a) - scarce(b) || spread(b) - spread(a) || b.length - a.length)[0];
     if (!word) continue;
     used.add(word);
     const inSample = (option) => new RegExp('\\b' + option + '\\b', 'i').test(sample);

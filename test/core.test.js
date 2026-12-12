@@ -281,3 +281,13 @@ test('a lesson with too few usable extracts still leads into a quiz on the topic
   await reply('student', 'learn rag');
   assert.match((await reply('student', 'ready'))[0], /Question 1\/3/);
 });
+
+test('offline quizzes keep a shared term for the extract that has no other candidate', async () => {
+  const texts = [
+    'Our sharedterm and the vectorstore pair well in the big new app we all use each day.',
+    'We use a sharedterm in it as a key now and so on, by me, to go on and on for a bit.',
+    'A reranker step can sort the hits so the top one is the best we can get for you.',
+  ];
+  const { reply } = createTutor({ retrieve: async () => texts.map((text, i) => ({ ...sources[i], text })) });
+  assert.match((await reply('student', 'quiz rag'))[0], /Question 1\/3/);
+});
