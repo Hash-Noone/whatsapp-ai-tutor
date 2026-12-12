@@ -124,3 +124,15 @@ test('simulator session churn does not evict an active WhatsApp lesson', async (
   await reply('simulator:second', 'menu');
   assert.match((await reply('whatsapp:123456789', 'ready'))[0], /Question 1\/3/);
 });
+
+test('offline quizzes skip HTML layout tables rather than grading CSS terms', async () => {
+  const layout = { ...sources[0], text: '<table style="width:100%"><tr><td style="vertical-align:middle">Supplementary code for this course</td></tr></table>' };
+  const { reply } = createTutor({ retrieve: async () => [layout, ...sources] });
+  const [question] = await reply('student', 'quiz rag');
+  assert.match(question, /Question 1\/3/);
+  assert.doesNotMatch(question, /<table|vertical-align/);
+  assert.match(question, /evidence corpus/);
+  const [lesson] = await reply('student', 'learn rag');
+  assert.doesNotMatch(lesson, /<table|vertical-align/);
+  assert.match((await reply('student', 'ready'))[0], /Question 1\/3/);
+});

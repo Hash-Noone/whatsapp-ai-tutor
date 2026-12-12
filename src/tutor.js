@@ -58,6 +58,7 @@ function questionText(quiz) {
 
 const validText = (value, max) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
 const validRef = (value, sources) => Number.isInteger(value) && value >= 1 && value <= sources.length;
+const isLayout = ({ text }) => /^\s*<table\b/i.test(text);
 
 export function createTutor({ retrieve, ai, maxSessions = 2000 }) {
   const whatsappSessions = new Map();
@@ -91,7 +92,7 @@ export function createTutor({ retrieve, ai, maxSessions = 2000 }) {
       }
     }
 
-    const extracts = sources.slice(0, lesson ? 3 : 2)
+    const extracts = (lesson ? sources.filter((source) => !isLayout(source)) : sources).slice(0, lesson ? 3 : 2)
       .map((source) => ({ ...source, text: excerpt(source).slice(0, lesson ? 330 : 460) }));
     const refs = extracts.map((_, index) => index + 1);
     return {
@@ -196,6 +197,7 @@ function fallbackQuiz(sources) {
   const questions = [];
   const used = new Set();
   for (const [index, source] of sources.entries()) {
+    if (isLayout(source)) continue;
     const sample = excerpt(source).slice(0, 330);
     const candidates = [...new Set(sample.match(/\b[A-Za-z][a-z-]{5,}\b/g) ?? [])];
     const word = candidates.find((candidate) => !used.has(candidate.toLowerCase()));
