@@ -58,7 +58,8 @@ export function createProgress({ path, timeZone = 'Africa/Lagos', now = () => ne
 
   function record(id, events = []) {
     const day = today();
-    const user = users.get(id) ?? { xp: 0, streak: 0, day: null, counts: {} };
+    const previous = users.get(id);
+    const user = previous ? { ...previous, counts: { ...previous.counts } } : { xp: 0, streak: 0, day: null, counts: {} };
     const previousLevel = currentLevel(user.xp);
     let gain = 0;
     const details = [];
@@ -91,7 +92,13 @@ export function createProgress({ path, timeZone = 'Africa/Lagos', now = () => ne
     }
     user.xp += gain;
     users.set(id, user);
-    if (user.xp > 0) persist();
+    try {
+      if (user.xp > 0) persist();
+    } catch (error) {
+      if (previous) users.set(id, previous);
+      else users.delete(id);
+      throw error;
+    }
     const level = currentLevel(user.xp);
     return [
       gain ? '*+' + gain + ' XP*' : '',

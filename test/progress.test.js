@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createProgress, levels } from '../src/progress.js';
@@ -26,6 +26,27 @@ test('zero-XP profiles are not written to the progression file', (t) => {
   assert(!existsSync(path));
   progress.record('simulator:learner', ['question']);
   assert.deepEqual(Object.keys(JSON.parse(readFileSync(path, 'utf8'))), ['simulator:learner']);
+});
+
+test('a failed final quiz XP save can be retried without skipping or double-counting', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'ai-tutor-test-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, 'progress.json');
+  const progress = createProgress({ path, now: () => new Date('2025-01-07T12:00:00Z') });
+  const sources = ['Retrieval', 'Generation', 'Evaluation'].map((title) => ({
+    title, text: title + ' helps language models work with evidence from a trusted corpus.',
+    repo: 'test/source', url: 'https://github.com/test/source',
+  }));
+  const { reply } = createTutor({ progress, retrieve: async () => sources });
+  await reply('student', 'quiz rag');
+  await reply('student', 'B');
+  await reply('student', 'C');
+  mkdirSync(path + '.tmp');
+  await assert.rejects(reply('student', 'D'), { code: 'EISDIR' });
+  assert.match((await reply('student', 'profile'))[0], /10 total XP/);
+  rmSync(path + '.tmp', { recursive: true });
+  assert.match((await reply('student', 'D'))[1], /Quiz complete: 3\/3/);
+  assert.match((await reply('student', 'profile'))[0], /60 total XP/);
 });
 
 test('daily tasks rotate at Lagos midnight and streaks persist, continue once, and break after a missed day', (t) => {

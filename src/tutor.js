@@ -126,12 +126,13 @@ export function createTutor({ retrieve, ai, maxSessions = 2000, progress = creat
     const quiz = session.quiz;
     const item = quiz.questions[quiz.at];
     const correct = letters.indexOf(choice) === item.answer;
+    const finished = quiz.at + 1 === quiz.questions.length;
+    const perfect = quiz.correct + Number(correct) === quiz.questions.length;
+    award(correct ? 'correct' : 'answer', ...(finished ? [perfect ? 'perfect' : 'quiz'] : []));
     quiz.correct += Number(correct);
     session.correct += Number(correct);
     session.answered++;
     quiz.at++;
-    const finished = quiz.at === quiz.questions.length;
-    award(correct ? 'correct' : 'answer', ...(finished ? [quiz.correct === quiz.questions.length ? 'perfect' : 'quiz'] : []));
     const feedback = (correct ? '✓ Correct!' : 'Not quite. The answer is *' + letters[item.answer] + '*.') +
       '\n' + item.options[item.answer] + '\n\n' + item.explanation + ' [' + item.source + ']\n\n' +
       citations(quiz.sources, [item.source]);
