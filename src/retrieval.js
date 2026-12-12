@@ -5,9 +5,7 @@ const stop = new Set('a an and are as at be between by can could did do does for
 const ragParaphrase = /\bretrieval and generation\b/gi;
 
 function tokens(text) {
-  const normalized = text.toLowerCase()
-    .replace(/\bretrieval[- ]augmented (?:generation|language models?)\b/g, 'rag')
-    .replace(/\b([a-z][a-z0-9-]*\d(?:\.\d+)+)[ \t]+(flash|lite|max|mini|nano|preview|pro|turbo|ultra)\b/g, '$1-$2');
+  const normalized = text.toLowerCase().replace(/\bretrieval[- ]augmented (?:generation|language models?)\b/g, 'rag');
   return (normalized.match(/[a-z][a-z0-9-]*(?:(?<=\d)\.\d+[a-z0-9-]*)*/g) ?? [])
     .filter((word) => word.length > 1 && !stop.has(word))
     .map((word) => /\d/.test(word) ? word : word.replace(/^summar(?:y|ies)$/, 'summariz')

@@ -211,22 +211,6 @@ test('offline Q&A requires the exact dotted model version in its source', async 
   assert.match((await replyWithoutVersion('learner', question))[0], /couldn’t find supporting material/);
 });
 
-test('offline Q&A treats spaced and hyphenated model variants as the same exact identifier', async () => {
-  const mini = { ...sources[0], title: 'GPT-5.4 Mini', text: 'GPT-5.4 Mini is cheaper per token.' };
-  const base = { ...sources[1], title: 'GPT-5.4', text: 'GPT-5.4 has a different price per token.' };
-  const nano = { ...sources[2], title: 'gpt-5.4-nano', text: 'GPT-5.4 Nano has a different price per token.' };
-  for (const [query, source] of [
-    ['What is the price per token for GPT-5.4 Mini?', { ...mini, title: 'gpt-5.4-mini', text: 'gpt-5.4-mini is cheaper per token.' }],
-    ['What is the price per token for gpt-5.4-mini?', mini],
-  ]) {
-    const { reply } = createTutor({ retrieve: createRetriever({ chunks: [base, nano, source] }) });
-    const [answer] = await reply('learner', query);
-    assert(answer.includes(mini.url));
-    assert(!answer.includes(base.url));
-    assert(!answer.includes(nano.url));
-  }
-});
-
 test('offline Q&A recognizes a paraphrase for RAG without relaxing the evidence threshold', async () => {
   const grounding = {
     ...sources[0], title: 'Retrieval Augmented Generation (RAG)',
