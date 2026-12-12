@@ -4,9 +4,9 @@ import { embeddingVersion } from './gemini.js';
 const stop = new Set('a an and are as at be between by can could did do does for from had has have help how i in is it its make me of on or should that the their them these they this those to use was were what when where which who why will with work would you your'.split(' '));
 function tokens(text) {
   const normalized = text.toLowerCase().replace(/\bretrieval[- ]augmented (?:generation|language models?)\b/g, 'rag');
-  return (normalized.match(/[a-z][a-z0-9-]*/g) ?? [])
+  return (normalized.match(/[a-z][a-z0-9-]*(?:(?<=\d)\.\d+[a-z0-9-]*)*/g) ?? [])
     .filter((word) => word.length > 1 && !stop.has(word))
-    .map((word) => word.replace(/^summar(?:y|ies)$/, 'summariz')
+    .map((word) => /\d/.test(word) ? word : word.replace(/^summar(?:y|ies)$/, 'summariz')
       .replace(/(?<=.{3})s$/, '').replace(/iz(?:ation|ing|e|ed)$/, 'iz'));
 }
 

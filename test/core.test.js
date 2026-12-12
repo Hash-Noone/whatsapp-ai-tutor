@@ -199,6 +199,18 @@ test('offline Q&A does not cite passages supported only by a generic word or a d
   }
 });
 
+test('offline Q&A requires the exact dotted model version in its source', async () => {
+  const base = { ...sources[0], title: 'GPT-4', text: 'GPT-4 has a large context window.' };
+  const versioned = { ...sources[1], title: 'GPT-4.7', text: 'GPT-4.7 has a large context window.' };
+  const question = 'What is the context window for GPT-4.7?';
+  const { reply } = createTutor({ retrieve: createRetriever({ chunks: [base, versioned] }) });
+  const [answer] = await reply('learner', question);
+  assert(answer.includes(versioned.url));
+  assert(!answer.includes(base.url));
+  const { reply: replyWithoutVersion } = createTutor({ retrieve: createRetriever({ chunks: [base] }) });
+  assert.match((await replyWithoutVersion('learner', question))[0], /couldn’t find supporting material/);
+});
+
 test('generated Q&A rejects out-of-range references, uncited paragraphs and model-supplied links', async () => {
   for (const text of [
     'Retrieval uses a corpus. [10]',
