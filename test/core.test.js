@@ -45,6 +45,8 @@ test('keyword retrieval ranks terms, filters topics, and returns no unrelated ma
   assert.equal((await retrieve('evaluation', 'rag'))[0].title, 'Evaluation');
   assert((await retrieve('evidence', 'rag')).every(({ topic }) => topic === 'rag'));
   assert.deepEqual(await retrieve('Croissant'), []);
+  const oneFile = createRetriever({ chunks: sources.map((source) => ({ ...source, url: sources[0].url })) });
+  assert.equal((await oneFile('evaluation', 'rag')).length, 3);
 });
 
 test('lesson starts a supported quiz, direct quiz skips lesson, correct option is graded and state is separate', async () => {
@@ -57,12 +59,12 @@ test('lesson starts a supported quiz, direct quiz skips lesson, correct option i
         answer: 1, explanation: 'The cited passage supports the second answer.', source: id,
       })) };
     }
-    return { text: 'Retrieval uses a corpus. [1]', refs: [1] };
+    return { text: 'Retrieval uses a corpus. [1, 2]' };
   } };
   const retrieve = async () => sources;
   const { reply } = createTutor({ retrieve, ai });
   const qa = (await reply('student', 'What is RAG?'))[0];
-  assert.match(qa, /Retrieval uses a corpus\. \[1\]/);
+  assert.match(qa, /Retrieval uses a corpus\. \[1, 2\]/);
   assert(qa.includes(sources[0].url));
   assert.match((await reply('student', 'learn rag'))[0], /Mini lesson.*[\s\S]*Reply \*ready\*/);
   assert.equal(quizzes.length, 0);

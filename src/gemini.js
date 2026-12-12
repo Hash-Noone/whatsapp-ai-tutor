@@ -43,11 +43,11 @@ export function gemini(key, model = 'gemini-3.5-flash-lite', fetcher = fetch) {
       const { embedding } = await request(embeddingModel + ':embedContent', embeddingInput(text, 'RETRIEVAL_QUERY'));
       return embedding.values;
     },
-    async generate(system, input) {
+    async generate(system, input, responseSchema) {
       const response = await request(encodeURIComponent(model) + ':generateContent', {
         systemInstruction: { parts: [{ text: system }] },
         contents: [{ parts: [{ text: JSON.stringify(input) }] }],
-        generationConfig: { responseMimeType: 'application/json', temperature: 0.25 },
+        generationConfig: { responseMimeType: 'application/json', responseSchema, temperature: 0.25 },
       });
       const parts = response.candidates?.[0]?.content?.parts ?? [];
       return JSON.parse(parts.filter((part) => !part.thought).map((part) => part.text).join(''));

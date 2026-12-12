@@ -61,6 +61,13 @@ export function createRetriever({ chunks, embeddingVersion: version }, ai) {
       results.push(chunk);
       if (results.length === limit) break;
     }
+    if (topic && results.length < limit) {
+      for (const { chunk } of ranked) {
+        if (results.includes(chunk)) continue;
+        results.push(chunk);
+        if (results.length === limit) break;
+      }
+    }
     return results;
   };
 }
