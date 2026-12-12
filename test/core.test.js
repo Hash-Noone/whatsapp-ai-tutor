@@ -264,3 +264,12 @@ test('offline lessons drop JSX components split across chunks so the lesson quiz
   assert(lesson.includes(sources[2].text));
   assert.match((await reply('student', 'ready'))[0], /Question 1\/3/);
 });
+
+test('a question about an option is answered instead of graded', async () => {
+  const { reply } = createTutor({ retrieve: async () => sources });
+  const [question] = await reply('student', 'quiz rag');
+  const option = question.match(/^A\. (.+)$/m)[1];
+  const [answer] = await reply('student', option + '?');
+  assert.doesNotMatch(answer, /Correct|Not quite/);
+  assert.match((await reply('student', 'score'))[0], /question 1\/3 \(0 correct/);
+});
