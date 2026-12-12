@@ -82,18 +82,23 @@ export function createTutor({ retrieve, ai, maxSessions = 2000 }) {
       ? 'Teach a short beginner-friendly lesson for the given topic, with practical context.'
       : 'Answer the question concisely. If the excerpts do not support the answer, return {"text":""} instead.';
     const answer = await generate(instruction + ' Every factual paragraph must cite its sources inline using [1] style citations. Use at most 1300 characters.', input, sources, answerSchema);
-    if (answer?.text === '' && !lesson) return noSources;
+    if (answer?.text === '' && !lesson) return { text: noSources };
     if (validText(answer?.text, 1800)) {
       const inlineRefs = [...answer.text.matchAll(/\[(\d+(?:\s*,\s*\d+)*)\]/g)]
         .flatMap((match) => match[1].split(',').map(Number));
       if (inlineRefs.length && inlineRefs.every((ref) => validRef(ref, sources))) {
-        return answer.text + '\n\n*Sources*\n' + citations(sources, inlineRefs);
+        return { text: answer.text + '\n\n*Sources*\n' + citations(sources, inlineRefs), sources };
       }
     }
 
-    const refs = sources.slice(0, 2).map((_, index) => index + 1);
-    return '*From the curated courses* (extracts)\n\n' + refs.map((id) =>
-      '[' + id + '] ' + excerpt(sources[id - 1])).join('\n\n') + '\n\n*Sources*\n' + citations(sources, refs);
+    const extracts = sources.slice(0, lesson ? 3 : 2)
+      .map((source) => ({ ...source, text: excerpt(source).slice(0, lesson ? 330 : 460) }));
+    const refs = extracts.map((_, index) => index + 1);
+    return {
+      text: '*From the curated courses* (extracts)\n\n' + refs.map((id) =>
+        '[' + id + '] ' + extracts[id - 1].text).join('\n\n') + '\n\n*Sources*\n' + citations(extracts, refs),
+      sources: extracts,
+    };
   }
 
   async function startQuiz(session, topic, sources) {
@@ -164,15 +169,16 @@ export function createTutor({ retrieve, ai, maxSessions = 2000 }) {
       const sources = await retrieve(topics[topic], topic);
       if (!sources.length) return [noSources];
       if (match[1] === 'quiz') return [await startQuiz(session, topic, sources)];
+      const lesson = await writeAnswer({ topic: topics[topic] }, sources, true);
       session.quiz = null;
-      session.lesson = { topic, sources };
-      return ['*Mini lesson: ' + topics[topic] + '*\n\n' + await writeAnswer({ topic: topics[topic] }, sources, true) +
+      session.lesson = { topic, sources: lesson.sources };
+      return ['*Mini lesson: ' + topics[topic] + '*\n\n' + lesson.text +
         '\n\nReply *ready* to take the quiz on this lesson.'];
     }
     if (command === 'ready') return ['Start with learn <topic>, or try quiz <topic> to go straight to testing.'];
     if (/^[a-d]$/i.test(command)) return ['No active question. Send quiz <topic> or type topics.'];
     const sources = await retrieve(text);
-    return [sources.length ? await writeAnswer({ question: text }, sources, false) : noSources];
+    return [sources.length ? (await writeAnswer({ question: text }, sources, false)).text : noSources];
   }
 
   return {

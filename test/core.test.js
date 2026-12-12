@@ -89,6 +89,20 @@ test('offline tutor cites extracts and offers a first question without Gemini', 
   assert.match((await reply('student', 'quiz rag'))[0], /Which term completes this course excerpt/);
 });
 
+test('offline lesson shows every excerpt used in its quiz and excludes additional retrieved passages', async () => {
+  const passages = [...sources, { ...sources[0], text: 'Zebraindex grounds responses using material from a never-visible corpus.' }];
+  const { reply } = createTutor({ retrieve: async () => passages });
+  const [lesson] = await reply('student', 'learn rag');
+  assert(lesson.includes(sources[2].text));
+  assert(!lesson.includes('Zebraindex'));
+  assert.match((await reply('student', 'ready'))[0], /Question 1\/3/);
+  await reply('student', 'B');
+  assert.match((await reply('student', 'C'))[1], /Question 3\/3/);
+  const [feedback, end] = await reply('student', 'D');
+  assert(feedback.includes(sources[2].url));
+  assert.match(end, /Quiz complete: 3\/3/);
+});
+
 test('simulator session churn does not evict an active WhatsApp lesson', async () => {
   const { reply } = createTutor({ retrieve: async () => sources, maxSessions: 1 });
   await reply('whatsapp:123456789', 'learn rag');
