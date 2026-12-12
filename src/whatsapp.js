@@ -29,7 +29,7 @@ function receivedMessages(payload, phoneId) {
   if (payload?.object !== 'whatsapp_business_account') return messages;
   for (const entry of payload.entry ?? []) {
     for (const change of entry.changes ?? []) {
-      if (change.field !== 'messages' || !phoneId || change.value?.metadata?.phone_number_id !== phoneId) continue;
+      if (change.field !== 'messages' || (phoneId && change.value?.metadata?.phone_number_id !== phoneId)) continue;
       for (const message of change.value?.messages ?? []) {
         if (/^\d{5,20}$/.test(message.from ?? '') && message.id &&
             message.type === 'text' && typeof message.text?.body === 'string' && message.text.body.trim()) {
@@ -73,7 +73,7 @@ export function mountWhatsApp(app, { raw, tutor, config, fetcher = fetch }) {
     } catch {
       return res.sendStatus(400);
     }
-    if (messages.length && !token) return res.sendStatus(503);
+    if (messages.length && (!token || !phoneId)) return res.sendStatus(503);
     res.sendStatus(200);
     for (const message of messages) {
       if (recent.has(message.id)) continue;

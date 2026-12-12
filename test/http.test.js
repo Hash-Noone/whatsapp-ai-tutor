@@ -66,3 +66,23 @@ test('simulator serves manifest and reuses a validated session ID', async (t) =>
   assert.deepEqual(await (await post(first.sessionId)).json(), first);
   assert.equal((await post('invalid')).status, 400);
 });
+
+test('signed inbound text returns 503 when the WhatsApp phone ID is missing', async (t) => {
+  const secret = 'verify-signature';
+  const tutor = { async reply() { assert.fail('unconfigured webhook must not dispatch'); } };
+  const server = createApp({ tutor, whatsapp: { secret, token: 'token' } }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server.close());
+  const url = 'http://127.0.0.1:' + server.address().port + '/webhook';
+  const send = async (value) => {
+    const body = JSON.stringify({ object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value }] }] });
+    return fetch(url, { method: 'POST', body, headers: {
+      'content-type': 'application/json', 'x-hub-signature-256': 'sha256=' + createHmac('sha256', secret).update(body).digest('hex'),
+    } });
+  };
+  const metadata = { phone_number_id: '1234' };
+  assert.equal((await send({ metadata, messages: [
+    { from: '123456789', id: 'test-id', type: 'text', text: { body: 'menu' } },
+  ] })).status, 503);
+  assert.equal((await send({ metadata, statuses: [{ id: 'test-id' }] })).status, 200);
+});
