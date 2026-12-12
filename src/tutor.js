@@ -53,7 +53,7 @@ function truncate(text, max) {
 
 function excerpt(source, max = 460) {
   const text = source.text
-    .replace(/^[^<>]*="[^<>]*\/?>/, ' ')
+    .replace(/^\s*(?:[\w-]+=(?:"[^"]*"|\{[^{}]*\})\s*)+\/?>/, ' ')
     .replace(/<[A-Za-z][^>]*$/, ' ')
     .replace(/<[A-Za-z][\w.]*\s(?:[^<>{}]|\{[^{}]*\})*\/?>/g, ' ')
     .replace(/!?\[\]\([^)]*\)|!\[[^\]]*\]\([^)]*\)/g, ' ')

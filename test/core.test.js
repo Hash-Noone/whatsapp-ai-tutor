@@ -291,3 +291,9 @@ test('offline quizzes keep a shared term for the extract that has no other candi
   const { reply } = createTutor({ retrieve: async () => texts.map((text, i) => ({ ...sources[i], text })) });
   assert.match((await reply('student', 'quiz rag'))[0], /Question 1\/3/);
 });
+
+test('offline excerpts keep prose that precedes code with attributes and comparisons', async () => {
+  const text = 'Explain the scoring step clearly before you code it. Call score(model="small") and keep results where a > b in the ranked list.';
+  const { reply } = createTutor({ retrieve: async () => [{ ...sources[0], text }] });
+  assert.match((await reply('student', 'What is scoring?'))[0], /Explain the scoring step/);
+});
