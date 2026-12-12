@@ -1,0 +1,88 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { lessonText, chunkLesson } from '../src/chunks.js';
+import { courses } from '../src/courses.js';
+import { createRetriever } from '../src/retrieval.js';
+import { createTutor } from '../src/tutor.js';
+import { splitMessage } from '../src/whatsapp.js';
+
+const sources = ['Retrieval', 'Generation', 'Evaluation'].map((title, i) => ({
+  title, topic: 'rag', repo: 'owner/course', url: 'https://github.com/owner/course/blob/rev/' + i,
+  text: title + ' lets a retrieval augmented language model consult an evidence corpus before producing an answer.',
+}));
+
+test('curation allowlists ten courses, English paths and notebooks but not translations or licenses', () => {
+  assert.equal(courses.length, 10);
+  assert(courses[0][2].test('chapters/en/chapter1/2.mdx'));
+  assert(!courses[0][2].test('chapters/es/chapter1/2.mdx'));
+  assert(courses[6][2].test('prompt_engineering_interactive_tutorial/Anthropic 1P/10.2_Appendix_Tool Use.ipynb'));
+  assert(courses.every(([, , include]) => !include.test('LICENSE.md')));
+});
+
+test('notebook Markdown and section titles survive chunking; output and images do not', () => {
+  const raw = JSON.stringify({ cells: [
+    { cell_type: 'code', source: ['never execute'], outputs: [{ text: 'skip me' }] },
+    { cell_type: 'markdown', source: ['# Search\n', '![diagram](image.png)\n', 'Retrieval finds relevant records in an index. '.repeat(11)] },
+  ] });
+  const chunks = chunkLesson(lessonText('course.ipynb', raw), 'course', 120);
+  assert(chunks.length > 2);
+  assert(chunks.every(({ title, text }) => title === 'Search' && text.length <= 120 && !/diagram|execute|skip me/.test(text)));
+  assert.equal(chunks.map(({ text }) => text).join(' ').match(/Retrieval/g).length, 11);
+});
+
+test('WhatsApp splitting preserves exact content, maximum length, and surrogate pairs', () => {
+  const message = 'a'.repeat(4095) + '🌱' + 'text\n'.repeat(1000);
+  const parts = splitMessage(message);
+  assert.equal(parts.join(''), message);
+  assert(parts.length > 1);
+  assert(parts.every((part) => part.length <= 4096 && !/[\uD800-\uDBFF]$/.test(part)));
+});
+
+test('keyword retrieval ranks terms, filters topics, and returns no unrelated matches', async () => {
+  const retrieve = createRetriever({ chunks: [
+    ...sources, { ...sources[0], topic: 'agents', text: 'An agent planning and tool-use loop.' },
+  ] });
+  assert.equal((await retrieve('evaluation', 'rag'))[0].title, 'Evaluation');
+  assert((await retrieve('evidence', 'rag')).every(({ topic }) => topic === 'rag'));
+  assert.deepEqual(await retrieve('Croissant'), []);
+});
+
+test('lesson starts a supported quiz, direct quiz skips lesson, correct option is graded and state is separate', async () => {
+  const quizzes = [];
+  const ai = { async generate(prompt, data) {
+    if (prompt.includes('multiple-choice')) {
+      quizzes.push(data.sources);
+      return { questions: data.sources.map(({ title, id }) => ({
+        question: 'Quiz concept: ' + title, options: ['One', 'Two', 'Three', 'Four'],
+        answer: 1, explanation: 'The cited passage supports the second answer.', source: id,
+      })) };
+    }
+    return { text: 'Retrieval uses a corpus. [1]', refs: [1] };
+  } };
+  const retrieve = async () => sources;
+  const { reply } = createTutor({ retrieve, ai });
+  const qa = (await reply('student', 'What is RAG?'))[0];
+  assert.match(qa, /Retrieval uses a corpus\. \[1\]/);
+  assert(qa.includes(sources[0].url));
+  assert.match((await reply('student', 'learn rag'))[0], /Mini lesson.*[\s\S]*Reply \*ready\*/);
+  assert.equal(quizzes.length, 0);
+  assert.match((await reply('student', 'ready'))[0], /Question 1\/3/);
+  assert.deepEqual(quizzes[0].map(({ text }) => text), sources.map(({ text }) => text));
+  assert.match((await reply('another', 'quiz rag'))[0], /Question 1\/3/);
+  const [feedback, next] = await reply('student', 'b');
+  assert.match(feedback, /Correct/);
+  assert(feedback.includes(sources[0].url));
+  assert.match(next, /Question 2\/3/);
+  assert.match((await reply('student', 'A'))[0], /answer is \*B\*/);
+  assert.match((await reply('student', 'B'))[1], /Quiz complete: 2\/3/);
+  assert.match((await reply('student', 'score'))[0], /2\/3 answers correct/);
+  assert.match((await reply('another', 'score'))[0], /0\/0 answers correct/);
+  await reply('student', 'reset');
+  assert.match((await reply('student', 'score'))[0], /0 quizzes completed/);
+});
+
+test('offline tutor cites extracts and offers a first question without Gemini', async () => {
+  const { reply } = createTutor({ retrieve: async () => sources });
+  assert.match((await reply('student', 'What is RAG?'))[0], /From the curated courses/);
+  assert.match((await reply('student', 'quiz rag'))[0], /Which term completes this course excerpt/);
+});
