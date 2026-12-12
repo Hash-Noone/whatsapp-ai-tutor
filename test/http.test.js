@@ -24,15 +24,22 @@ test('webhook verifies Meta subscription and routes only authentic unique inboun
   assert.equal(await (await verify('verify')).text(), '246');
   assert.equal((await verify('bad')).status, 403);
 
-  const body = JSON.stringify({ object: 'whatsapp_business_account', entry: [{ changes: [{
-    field: 'messages', value: { messages: [{ from: '123456789', id: 'test-id', type: 'text', text: { body: 'learn rag' } }] },
+  const payload = (phoneId) => JSON.stringify({ object: 'whatsapp_business_account', entry: [{ changes: [{
+    field: 'messages', value: { metadata: { phone_number_id: phoneId }, messages: [
+      { from: '123456789', id: 'test-id', type: 'text', text: { body: 'learn rag' } },
+    ] },
   }] }] });
-  const signature = 'sha256=' + createHmac('sha256', config.secret).update(body).digest('hex');
+  const sign = (body) => 'sha256=' + createHmac('sha256', config.secret).update(body).digest('hex');
+  const body = payload(config.phoneId);
+  const signature = sign(body);
   const post = (body, header) => fetch(base + '/webhook', {
     method: 'POST', body, headers: { 'content-type': 'application/json', 'x-hub-signature-256': header },
   });
   assert.equal((await post(body + ' ', signature)).status, 403);
   assert.equal((await post(body, 'bad')).status, 403);
+  for (const other of [payload('9999'), payload(undefined)]) {
+    assert.equal((await post(other, sign(other))).status, 200);
+  }
   assert.equal(seen.length, 0);
   assert.equal((await post(body, signature)).status, 200);
   await delivered;
