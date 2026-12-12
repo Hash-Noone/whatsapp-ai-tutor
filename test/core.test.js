@@ -103,6 +103,25 @@ test('offline tutor cites extracts and offers a first question without Gemini', 
   assert.match((await reply('student', 'quiz rag'))[0], /Which term completes this course excerpt/);
 });
 
+test('an invalid short quiz reply repeats the active question without retrieval, XP, or grading', async () => {
+  const lookups = [];
+  const { reply } = createTutor({ retrieve: async (query) => {
+    lookups.push(query);
+    return sources;
+  } });
+  const [question] = await reply('student', 'quiz rag');
+  for (const input of ['E', 'idk']) {
+    assert.deepEqual(await reply('student', input), ['Please answer A, B, C or D', question]);
+  }
+  assert.equal(lookups.length, 1);
+  assert.match((await reply('student', 'score'))[0], /0\/0 answers correct/);
+  assert.match((await reply('student', 'level'))[0], /0 total XP/);
+  assert.match((await reply('student', 'help'))[0], /AI Tutor/);
+  assert.match((await reply('student', 'B'))[1], /Question 2\/3/);
+  assert.equal((await reply('student', 'reset'))[0], 'Progress cleared.');
+  assert.match((await reply('student', 'B'))[0], /No active question/);
+});
+
 test('offline lesson shows every excerpt used in its quiz and excludes additional retrieved passages', async () => {
   const passages = [...sources, { ...sources[0], text: 'Zebraindex grounds responses using material from a never-visible corpus.' }];
   const { reply } = createTutor({ retrieve: async () => passages });

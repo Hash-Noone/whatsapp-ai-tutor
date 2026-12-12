@@ -189,6 +189,7 @@ export function createTutor({ retrieve, ai, maxSessions = 2000, progress = creat
         '\n\nReply *ready* to take the quiz on this lesson.'];
     }
     if (command === 'ready') return ['Start with learn <topic>, or try quiz <topic> to go straight to testing.'];
+    if (session.quiz && command.length <= 3) return ['Please answer A, B, C or D', questionText(session.quiz)];
     if (/^[a-d]$/i.test(command)) return ['No active question. Send quiz <topic> or type topics.'];
     award('question');
     const sources = await retrieve(text);
