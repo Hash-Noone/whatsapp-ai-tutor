@@ -24,14 +24,26 @@ export function validSignature(body, signature, secret) {
   return timingSafeEqual(expected, received);
 }
 
+function list(value) {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) throw new TypeError('Expected array');
+  return value;
+}
+
 function receivedMessages(payload, phoneId) {
   const messages = [];
-  if (payload?.object !== 'whatsapp_business_account') return messages;
-  for (const entry of payload.entry ?? []) {
-    for (const change of entry.changes ?? []) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    throw new TypeError('Expected object payload');
+  }
+  if (payload.object !== 'whatsapp_business_account') return messages;
+  for (const entry of list(payload.entry)) {
+    if (!entry || typeof entry !== 'object') throw new TypeError('Expected entry object');
+    for (const change of list(entry.changes)) {
+      if (!change || typeof change !== 'object') throw new TypeError('Expected change object');
       if (change.field !== 'messages' || (phoneId && change.value?.metadata?.phone_number_id !== phoneId)) continue;
-      for (const message of change.value?.messages ?? []) {
-        if (/^\d{5,20}$/.test(message.from ?? '') && message.id &&
+      for (const message of list(change.value?.messages)) {
+        if (!message || typeof message !== 'object') throw new TypeError('Expected message object');
+        if (/^\d{5,20}$/.test(message.from ?? '') && typeof message.id === 'string' && message.id &&
             message.type === 'text' && typeof message.text?.body === 'string' && message.text.body.trim()) {
           messages.push(message);
         }

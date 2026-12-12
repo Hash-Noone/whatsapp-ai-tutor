@@ -54,16 +54,20 @@ async function reply(message) {
       body: JSON.stringify({ sessionId, message }),
     });
     const result = await response.json();
-    if (!response.ok) throw new Error(result.error);
+    if (!response.ok) {
+      const error = new Error(result.error);
+      if (response.status === 429 || response.status === 404) error.userMessage = result.error;
+      throw error;
+    }
     sessionId = result.sessionId;
     try {
       sessionStorage.setItem(sessionKey, sessionId);
     } catch {}
     pending.remove();
     for (const text of result.replies) append(text);
-  } catch {
+  } catch (error) {
     pending.remove();
-    append('Could not get a reply. Please try sending your message again.', 'error');
+    append(error?.userMessage || 'Could not get a reply. Please try sending your message again.', 'error');
   } finally {
     status.textContent = '';
     busy = false;
