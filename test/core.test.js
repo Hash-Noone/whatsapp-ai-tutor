@@ -226,6 +226,21 @@ test('offline Q&A recognizes a paraphrase for RAG without relaxing the evidence 
   assert(!answer.includes(general.url));
 });
 
+test('offline Q&A finds passages comparing retrieval and generation as separate stages', async () => {
+  const stages = {
+    ...sources[0], title: 'Retrieval plus generation',
+    text: 'Generation is the LLM producing text, and retrieval is search. We retrieve relevant documents and use them to augment what the LLM generates.',
+  };
+  const imageGeneration = {
+    ...sources[1], title: 'Image generation', text: 'Learn how image generation models differ in capability and quality.',
+  };
+  const { reply } = createTutor({ retrieve: createRetriever({ chunks: [stages, imageGeneration] }) });
+  const [answer] = await reply('learner', 'How do retrieval and generation differ?');
+  assert.match(answer, /Generation is the LLM producing text, and retrieval is search/);
+  assert(answer.includes(stages.url));
+  assert(!answer.includes(imageGeneration.url));
+});
+
 test('generated Q&A rejects out-of-range references, uncited paragraphs and model-supplied links', async () => {
   for (const text of [
     'Retrieval uses a corpus. [10]',

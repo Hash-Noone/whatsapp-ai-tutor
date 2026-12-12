@@ -2,20 +2,31 @@ import { readFileSync } from 'node:fs';
 import { embeddingVersion } from './gemini.js';
 
 const stop = new Set('a an and are as at be between by can could did do does for from had has have help how i in is it its make me of on or should that the their them these they this those to use was were what when where which who why will with work would you your'.split(' '));
+const ragParaphrase = /\bretrieval and generation\b/gi;
+
 function tokens(text) {
-  const normalized = text.toLowerCase().replace(/\bretrieval(?:[- ]augmented (?:generation|language models?)| and generation)\b/g, 'rag');
+  const normalized = text.toLowerCase().replace(/\bretrieval[- ]augmented (?:generation|language models?)\b/g, 'rag');
   return (normalized.match(/[a-z][a-z0-9-]*(?:(?<=\d)\.\d+[a-z0-9-]*)*/g) ?? [])
     .filter((word) => word.length > 1 && !stop.has(word))
     .map((word) => /\d/.test(word) ? word : word.replace(/^summar(?:y|ies)$/, 'summariz')
       .replace(/(?<=.{3})s$/, '').replace(/iz(?:ation|ing|e|ed)$/, 'iz'));
 }
 
+function queryTerms(query) {
+  const literal = [...new Set(tokens(query))];
+  const folded = query.replace(ragParaphrase, 'rag');
+  return folded === query ? [literal] : [literal, [...new Set(tokens(folded))]];
+}
+
 export function hasQuerySupport(query, { title, text }) {
-  const terms = [...new Set(tokens(query))];
   const available = new Set(tokens(title + ' ' + text));
-  if (terms.some((term) => (term === 'rag' || /\d/.test(term)) && !available.has(term))) return false;
-  const matched = terms.filter((term) => available.has(term)).length;
-  return matched >= (terms.length > 1 ? Math.max(2, Math.ceil(terms.length / 2)) : 1);
+  const alternatives = queryTerms(query);
+  return alternatives.some((terms, index) => {
+    if (alternatives.length > 1 && index === 0 && !['retrieval', 'generation'].every((term) => available.has(term))) return false;
+    if (terms.some((term) => (term === 'rag' || /\d/.test(term)) && !available.has(term))) return false;
+    const matched = terms.filter((term) => available.has(term)).length;
+    return matched >= (terms.length > 1 ? Math.max(2, Math.ceil(terms.length / 2)) : 1);
+  });
 }
 
 function cosine(a, b) {
@@ -42,7 +53,7 @@ export function createRetriever({ chunks, embeddingVersion: version }, ai) {
   const avg = docs.reduce((sum, doc) => sum + doc.length, 0) / docs.length || 1;
 
   return async function retrieve(query, topic, limit = 6) {
-    const words = [...new Set(tokens(query))];
+    const words = [...new Set(queryTerms(query).flat())];
     if (!topic && !words.length && !/(?=[^\x00-\x7f])\p{L}/u.test(query)) return [];
     let vector;
     if (ai && version === embeddingVersion && docs.length) {

@@ -13,7 +13,7 @@ export const topics = {
 
 export const courses = [
   ['huggingface/course', 'transformers', /^chapters\/en\/chapter(?:1|2|3|5|6|11)\/[2-4]\.mdx$/],
-  ['DataTalksClub/llm-zoomcamp', 'rag', /^(?:01-agentic-rag\/(?:03-rag|05-search|06-building-prompt|09-data-ingestion)|02-vector-search\/(?:02-embeddings|README)|0[3-6]-[^/]+\/README)\.md$/],
+  ['DataTalksClub/llm-zoomcamp', 'rag', /^(?:01-agentic-rag\/(?:03-rag|05-search|06-building-prompt|09-data-ingestion)|02-vector-search\/(?:02-embeddings|README)|0[3-6]-[^/]+\/README)\.md$/, 65],
   ['huggingface/agents-course', 'agents', /^units\/en\/(?:unit1\/(?:actions|agent-steps-and-structure|observations|thoughts|tools|what-are-agents)|bonus-unit2\/what-is-agent-observability-and-evaluation)\.mdx$/],
   ['microsoft/ai-agents-for-beginners', 'agents', /^0[1-9]-[^/]+\/README\.md$/],
   ['mlabonne/llm-course', 'fine-tuning', /^README\.md$/],
