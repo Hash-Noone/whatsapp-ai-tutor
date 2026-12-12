@@ -5,13 +5,27 @@ export function lessonText(path, raw) {
       .map(({ source }) => Array.isArray(source) ? source.join('') : source)
       .join('\n\n');
   }
-  return raw
+  const text = raw
     .replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '')
     .replace(/<!--[\s\S]*?-->/g, '')
     .replace(/!\[[^\]\n]*\]\([^\n]*?\)/g, '')
-    .replace(/<img\b[^>]*>/gi, '')
-    .replace(/^\s*(?:import|export)\b[^\n]*$/gm, '')
-    .trim();
+    .replace(/<img\b[^>]*>/gi, '');
+  if (!path.endsWith('.mdx')) return text.trim();
+
+  let fence;
+  return text.split(/\r?\n/).filter((line) => {
+    if (fence) {
+      if (closesFence(line, fence)) fence = undefined;
+      return true;
+    }
+    fence = line.match(/^\s*(\x60{3,}|~{3,})/)?.[1];
+    return !/^[ \t]*(?:import|export)\b/.test(line);
+  }).join('\n').trim();
+}
+
+function closesFence(line, fence) {
+  const marker = line.trim();
+  return marker.length >= fence.length && [...marker].every((character) => character === fence[0]);
 }
 
 export function chunkLesson(text, title, limit = 1400) {

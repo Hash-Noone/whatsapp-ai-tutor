@@ -38,6 +38,20 @@ test('WhatsApp splitting preserves exact content, maximum length, and surrogate 
   assert(parts.every((part) => part.length <= 4096 && !/[\uD800-\uDBFF]$/.test(part)));
 });
 
+test('MDX module imports are removed while fenced example imports are preserved', () => {
+  const markdown = [
+    'import Diagram from "./Diagram"',
+    '~~~python',
+    'import requests',
+    'requests.get(url)',
+    '~~~',
+    'export const example = true',
+  ].join('\n');
+  assert.equal(lessonText('weather.mdx', markdown), [
+    '~~~python', 'import requests', 'requests.get(url)', '~~~',
+  ].join('\n'));
+});
+
 test('keyword retrieval ranks terms, filters topics, and returns no unrelated matches', async () => {
   const retrieve = createRetriever({ chunks: [
     ...sources, { ...sources[0], topic: 'agents', text: 'An agent planning and tool-use loop.' },
