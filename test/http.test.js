@@ -378,6 +378,28 @@ test('simulator enforces per-IP and global rate limits without blocking healthz 
   });
   assert.equal((await postUntrusted('198.51.100.1')).status, 200);
   assert.equal((await postUntrusted('198.51.100.2')).status, 429);
+
+  // Rejected requests while global quota is full must not evict active per-IP buckets
+  let t2 = 2_000_000;
+  const bounded = await startServer(t, {
+    tutor,
+    trustProxy: 1,
+    simulator: { rateLimit: { windowMs: 60_000, max: 1, globalMax: 2, maxKeys: 2, now: () => t2 } },
+  });
+  const postBounded = (ip) => fetch(bounded + '/api/simulate', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-forwarded-for': ip },
+    body: JSON.stringify({ message: 'menu' }),
+  });
+  assert.equal((await postBounded('203.0.113.10')).status, 200);
+  t2 += 30_000;
+  assert.equal((await postBounded('203.0.113.11')).status, 200);
+  // Global quota is now full; rejected traffic from new IPs must not evict 203.0.113.11
+  assert.equal((await postBounded('203.0.113.12')).status, 429);
+  assert.equal((await postBounded('203.0.113.13')).status, 429);
+  // Advance past global window (60s) while 203.0.113.11's per-IP window (90s) is still active
+  t2 += 30_000;
+  assert.equal((await postBounded('203.0.113.11')).status, 429);
 });
 
 test('simulator can be disabled via config while keeping healthz and webhook active', async (t) => {

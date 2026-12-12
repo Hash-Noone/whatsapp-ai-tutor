@@ -44,14 +44,10 @@ export function createRateLimiter({
     if (globalBucket.resetAt <= current) globalBucket = { count: 0, resetAt: current + windowMs };
 
     const key = keyGenerator(req);
-    let bucket = hits.get(key);
-    if (!bucket || bucket.resetAt <= current) {
-      if (hits.size >= maxKeys) prune(current);
-      bucket = { count: 0, resetAt: current + windowMs };
-      hits.set(key, bucket);
-    }
+    const existing = hits.get(key);
+    let bucket = existing && existing.resetAt > current ? existing : null;
 
-    const ipExceeded = bucket.count >= max;
+    const ipExceeded = bucket !== null && bucket.count >= max;
     const globalExceeded = globalMax > 0 && globalBucket.count >= globalMax;
     if (ipExceeded || globalExceeded) {
       const resetAt = ipExceeded && globalExceeded
@@ -65,6 +61,12 @@ export function createRateLimiter({
       return res.status(429).set('Cache-Control', 'no-store').json({
         error: 'Too many simulator requests. Please wait a moment and try again.',
       });
+    }
+
+    if (!bucket) {
+      if (hits.size >= maxKeys) prune(current);
+      bucket = { count: 0, resetAt: current + windowMs };
+      hits.set(key, bucket);
     }
 
     bucket.count += 1;
