@@ -3,7 +3,7 @@ import { embeddingVersion } from './gemini.js';
 
 const stop = new Set('a an and are as at be between by can could did do does for from had has have help how i in is it its make me of on or should that the their them these they this those to use was were what when where which who why will with work would you your'.split(' '));
 function tokens(text) {
-  const normalized = text.toLowerCase().replace(/\bretrieval[- ]augmented (?:generation|language models?)\b/g, 'rag');
+  const normalized = text.toLowerCase().replace(/\bretrieval(?:[- ]augmented (?:generation|language models?)| and generation)\b/g, 'rag');
   return (normalized.match(/[a-z][a-z0-9-]*(?:(?<=\d)\.\d+[a-z0-9-]*)*/g) ?? [])
     .filter((word) => word.length > 1 && !stop.has(word))
     .map((word) => /\d/.test(word) ? word : word.replace(/^summar(?:y|ies)$/, 'summariz')
@@ -13,7 +13,7 @@ function tokens(text) {
 export function hasQuerySupport(query, { title, text }) {
   const terms = [...new Set(tokens(query))];
   const available = new Set(tokens(title + ' ' + text));
-  if (terms.some((term) => /\d/.test(term) && !available.has(term))) return false;
+  if (terms.some((term) => (term === 'rag' || /\d/.test(term)) && !available.has(term))) return false;
   const matched = terms.filter((term) => available.has(term)).length;
   return matched >= (terms.length > 1 ? Math.max(2, Math.ceil(terms.length / 2)) : 1);
 }

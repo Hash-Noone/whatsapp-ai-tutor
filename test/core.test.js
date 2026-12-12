@@ -211,6 +211,21 @@ test('offline Q&A requires the exact dotted model version in its source', async 
   assert.match((await replyWithoutVersion('learner', question))[0], /couldn’t find supporting material/);
 });
 
+test('offline Q&A recognizes a paraphrase for RAG without relaxing the evidence threshold', async () => {
+  const grounding = {
+    ...sources[0], title: 'Retrieval Augmented Generation (RAG)',
+    text: 'Grounding answers in retrieved context helps mitigate the problem of hallucination.',
+  };
+  const general = {
+    ...sources[1], title: 'Streaming chatbots',
+    text: 'Streaming responses reduces latency and improves the chatbot experience.',
+  };
+  const { reply } = createTutor({ retrieve: createRetriever({ chunks: [general, grounding] }) });
+  const [answer] = await reply('learner', 'How do retrieval and generation reduce chatbot hallucinations?');
+  assert(answer.includes(grounding.url));
+  assert(!answer.includes(general.url));
+});
+
 test('generated Q&A rejects out-of-range references, uncited paragraphs and model-supplied links', async () => {
   for (const text of [
     'Retrieval uses a corpus. [10]',
