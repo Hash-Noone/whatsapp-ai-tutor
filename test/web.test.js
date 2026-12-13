@@ -99,6 +99,21 @@ test('web API rejects cross-origin writes, invalid messages, and repeated code g
   assert.equal((await web.post('link', { code: 'bad' })).status, 429);
 });
 
+test('anonymous session growth is bounded without evicting existing paired credentials', () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'tutor-capacity-')), 'sessions.json');
+  const store = createWebSessions({ path, maxSessions: 2 });
+  const first = store.open();
+  store.link(first.token, store.issue('whatsapp:12345'));
+  store.open();
+  const saved = readFileSync(path, 'utf8');
+  assert.throws(() => store.open(), { status: 503 });
+  assert.equal(readFileSync(path, 'utf8'), saved);
+  assert.equal(store.open(first.token).id, 'whatsapp:12345');
+  const restarted = createWebSessions({ path, maxSessions: 2 });
+  assert.throws(() => restarted.open(), { status: 503 });
+  assert.equal(restarted.open(first.token).linked, true);
+});
+
 test('daily snapshot rolls over without awarding XP or carrying stale task counters', () => {
   let now = new Date('2026-12-12T12:00:00Z');
   const progress = createProgress({ now: () => now });
