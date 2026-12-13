@@ -174,3 +174,44 @@ test('offline quizzes skip HTML layout tables rather than grading CSS terms', as
   assert.doesNotMatch(lesson, /<table|vertical-align/);
   assert.match((await reply('student', 'ready'))[0], /Question 1\/3/);
 });
+
+test('offline answers strip markup, prefer prose from distinct files, and title generic sections by path', async () => {
+  const noisy = [
+    { ...sources[0], text: '<div class="flex">\n<img src="x.png"/>\n</div>\n\n> [!TIP]\n> **Retrieval** grounds answers in an [evidence corpus](https://example.com) &amp; cites the passages it used.\n\n$code_demo_rag' },
+    { ...sources[0], text: 'Retrieval appears again in the same file and should not crowd out other lessons.' },
+    { ...sources[1], title: 'README', url: 'https://github.com/owner/course/blob/rev/05-retrieval/README.md' },
+  ];
+  const { reply } = createTutor({ retrieve: async () => noisy });
+  const [answer] = await reply('student', 'What is retrieval?');
+  assert.match(answer, /\[1\] Retrieval grounds answers in an evidence corpus & cites the passages it used\./);
+  assert.doesNotMatch(answer, /<div|<img|\[!TIP\]|\*\*|\]\(|&amp;|\$code_|same file/);
+  assert.match(answer, /owner\/course — 05-retrieval\n/);
+});
+
+test('Gemini citations are renumbered to the sources actually listed', async () => {
+  const ai = { async generate() { return { text: 'Evaluation checks outputs [3], retrieval supplies context [1] via documents[3].' }; } };
+  const { reply } = createTutor({ retrieve: async () => sources, ai });
+  const [answer] = await reply('student', 'How is RAG evaluated?');
+  assert.match(answer, /outputs \[1\], retrieval supplies context \[2\] via documents\[3\]/);
+  assert.match(answer, /\[1\] owner\/course — Evaluation\n.*rev\/2\n\n\[2\] owner\/course — Retrieval\n.*rev\/0\n/);
+});
+
+test('keyword retrieval returns nothing for questions outside the course vocabulary', async () => {
+  const chunks = Array.from({ length: 450 }, (_, i) => ({
+    ...sources[i % 3], url: sources[0].url + i,
+    text: i ? 'Retrieval augmented generation grounds a language model in an evidence corpus.' : 'Example input: what is the capital of France?',
+  }));
+  const retrieve = createRetriever({ chunks });
+  assert.deepEqual(await retrieve('What is the capital of France?'), []);
+  assert.deepEqual(await retrieve('What is it?'), []);
+  assert.equal((await retrieve('How does retrieval use an evidence corpus?')).length, 6);
+});
+
+test('offline extracts render math and code as plain text and mark cut-off fragments', async () => {
+  const technical = { ...sources[0], text: 'Self-attention compares each input $x^{(i)}$ with every other token using `softmax` weights so the context vector mixes relevant tokens.\n\n```python\nprint("hidden")\n```\n\n' + 'Retrieval lists - corpus - index - ranker '.repeat(20) };
+  const { reply } = createTutor({ retrieve: async () => [technical, sources[1]] });
+  const [answer] = await reply('student', 'How does self-attention weight tokens?');
+  assert.match(answer, /input x\^\(i\) with every other token using softmax weights/);
+  assert.doesNotMatch(answer, /\$|`|hidden/);
+  assert.match(answer, /\[1\] [^\n]*[.!?…]\n/);
+});

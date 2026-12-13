@@ -109,10 +109,15 @@ function append(text, kind = '', remember = true) {
 }
 
 async function api(path, body) {
-  const response = await fetch('./api/web/' + path, { method: body ? 'POST' : 'GET', headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(90_000) });
-  const data = await response.json();
-  if (response.status === 409 && data.profile) render(data);
-  if (!response.ok) throw new Error(data.error || 'The tutor could not connect. Try again.');
+  let response;
+  try {
+    response = await fetch('./api/web/' + path, { method: body ? 'POST' : 'GET', headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(90_000) });
+  } catch (error) {
+    throw new Error(error.name === 'TimeoutError' ? 'The tutor took too long to reply. Please try again.' : 'You seem to be offline. Check your connection and try again.');
+  }
+  const data = await response.json().catch(() => null);
+  if (response.status === 409 && data?.profile) render(data);
+  if (!response.ok || !data || typeof data !== 'object') throw new Error(data?.error || 'The tutor could not reply. Please try again.');
   return data;
 }
 
