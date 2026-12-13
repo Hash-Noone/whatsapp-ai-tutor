@@ -28,8 +28,45 @@ function view(name) {
     else button.removeAttribute('aria-current');
   });
   $('#page-label').textContent = { overview: 'Overview', path: 'Learning path', tutor: 'Ask your tutor' }[name];
+  const heading = $('#' + name + '-view h1');
+  heading.tabIndex = -1;
+  heading.focus({ preventScroll: true });
   window.scrollTo({ top: 0, behavior: 'instant' });
 }
+
+function focusActivity() {
+  const activity = $('#active-activity');
+  activity.tabIndex = -1;
+  activity.focus({ preventScroll: true });
+  activity.scrollIntoView({ block: 'start', behavior: 'instant' });
+}
+
+function focusReply(bubble) {
+  if (!bubble) return;
+  const messages = $('#messages');
+  bubble.tabIndex = -1;
+  bubble.focus({ preventScroll: true });
+  // A long lesson should open at its introduction, not its final citations.
+  messages.scrollTo({ top: messages.scrollTop + bubble.getBoundingClientRect().top - messages.getBoundingClientRect().top - 16, behavior: 'instant' });
+  messages.scrollIntoView({ block: 'start', behavior: 'instant' });
+}
+
+function showJourney() {
+  view('path');
+  const heading = $('.journey-section h2');
+  heading.tabIndex = -1;
+  heading.focus({ preventScroll: true });
+  heading.scrollIntoView({ block: 'start', behavior: 'instant' });
+}
+
+// Both affordances on the rank card lead directly to the level journey.
+$('.rank-card > .text-button').dataset.journey = '';
+const journeyArrow = document.createElement('button');
+journeyArrow.className = 'journey-shortcut';
+journeyArrow.dataset.journey = '';
+journeyArrow.setAttribute('aria-label', 'See your 15-level journey');
+journeyArrow.textContent = '↗';
+$('.rank-card .card-topline > span:last-child').replaceWith(journeyArrow);
 
 function topicCard(slug, index) {
   const [title, description, symbol] = catalog[slug];
@@ -63,7 +100,7 @@ function render(data) {
   $('#connection-button').textContent = data.linked ? 'WhatsApp connected ✓' : 'Connect WhatsApp ↗';
   $('#daily-reset').textContent = 'Resets at midnight · ' + p.timeZone;
   $('#daily-tasks').innerHTML = p.tasks.map((task) => `<button class="task-row ${task.count === task.target ? 'done' : ''}" data-task="${task.key}" aria-label="${escape(task.label)}, ${task.count} of ${task.target}, ${task.xp} XP reward"><span class="task-check">${task.count === task.target ? '✓' : ''}</span><span class="task-info"><strong>${escape(task.label)}</strong><small>${task.count} / ${task.target} completed</small><progress max="${task.target}" value="${task.count}" aria-label="${escape(task.label)}"></progress></span><span class="task-xp">+${task.xp} XP</span></button>`).join('');
-  $('#all-levels').innerHTML = p.levels.map((level, i) => `<article class="level-item ${i + 1 === p.level ? 'current' : i + 1 < p.level ? 'earned' : ''}"><span>LEVEL ${i + 1}${i + 1 === p.level ? ' · YOU ARE HERE' : ''}</span><h3>${escape(level.name)}</h3><p>${level.xp.toLocaleString()} XP${i + 1 < p.level ? ' · Reached' : ''}</p></article>`).join('');
+  $('#all-levels').innerHTML = p.levels.map((level, i) => `<article class="level-item ${i + 1 === p.level ? 'current' : i + 1 < p.level ? 'earned' : ''}"${i + 1 === p.level ? ' aria-current="step"' : ''}><span>LEVEL ${i + 1}${i + 1 === p.level ? ' · YOU ARE HERE' : ''}</span><h3>${escape(level.name)}</h3><p>${level.xp.toLocaleString()} XP${i + 1 < p.level ? ' · Reached' : ''}</p></article>`).join('');
   const topic = quiz?.topic ?? lesson?.topic;
   if (topic) {
     $('#hero-title').textContent = quiz ? 'Your next challenge is waiting.' : 'Your next “aha” is waiting.';
@@ -124,16 +161,31 @@ function setBusy(value) {
 
 async function send(message) {
   if (busy || !message.trim()) return;
-  view('tutor');
+  const answeringQuiz = state?.quiz && /^[a-d]$/i.test(message.trim());
+  if (currentView !== 'tutor') view('tutor');
   setBusy(true);
   append(message, 'mine');
   const pending = append('Connecting the dots…', 'pending', false);
   try {
     const data = await api('message', { message });
     pending.remove();
-    for (const reply of data.replies) append(reply);
+    const replies = data.replies.map((reply) => append(reply));
     render(data);
-    if (data.quiz && matchMedia('(max-width:700px)').matches) $('#active-activity').scrollIntoView({ block: 'start', behavior: 'smooth' });
+    if (data.quiz && answeringQuiz && replies.length > 1) {
+      const feedback = document.createElement('p');
+      feedback.className = 'quiz-feedback';
+      feedback.textContent = data.replies[0].split('\n')[0].replace(/\*/g, '');
+      const review = document.createElement('button');
+      review.className = 'text-button';
+      review.textContent = 'Review answer explanation ↑';
+      review.addEventListener('click', () => focusReply(replies[0]));
+      $('#active-activity').prepend(feedback, review);
+    }
+    // Let layout settle before moving focus; scroll anchoring must not pull the
+    // question above the viewport as the conversation and card change height.
+    await new Promise(requestAnimationFrame);
+    if (data.quiz) focusActivity();
+    else focusReply(replies[0]);
   } catch (error) {
     pending.remove();
     append(error.message || 'Could not connect. Please try your message again.', 'error');
@@ -154,17 +206,22 @@ async function refresh(restore = false) {
 document.addEventListener('click', (event) => {
   const button = event.target.closest('button');
   if (!button || button.disabled) return;
-  if (button.dataset.view) view(button.dataset.view);
+  if (button.hasAttribute('data-journey')) showJourney();
+  else if (button.dataset.view) view(button.dataset.view);
   if (button.dataset.message) void send(button.dataset.message);
   if (button.hasAttribute('data-connect')) { $('#connect-status').textContent = ''; $('#connect-dialog').showModal(); }
   if (button.dataset.task) {
     if (button.dataset.task === 'questions') { view('tutor'); $('#message').focus(); }
     else void send(button.dataset.task === 'lessons' ? 'learn rag' : 'quiz rag');
   }
-  if (button.id === 'show-lesson' && state?.lesson) { append('*Your current lesson*\n\n' + state.lesson.text); $('#messages').scrollIntoView({ block: 'center' }); }
+  if (button.id === 'show-lesson' && state?.lesson) focusReply(append('*Your current lesson*\n\n' + state.lesson.text));
 });
 $('#continue-button').addEventListener('click', () => {
-  if (state?.lesson || state?.quiz) view('tutor'); else void send('learn rag');
+  if (state?.lesson || state?.quiz) {
+    view('tutor');
+    if (state.quiz) focusActivity();
+    else focusReply(append('*Your current lesson*\n\n' + state.lesson.text));
+  } else void send('learn rag');
 });
 $('#studio-learn').addEventListener('click', () => void send('learn ' + $('#studio-topic').value));
 $('#studio-quiz').addEventListener('click', () => void send('quiz ' + $('#studio-topic').value));
