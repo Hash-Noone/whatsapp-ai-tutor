@@ -189,10 +189,10 @@ test('offline answers strip markup, prefer prose from distinct files, and title 
 });
 
 test('Gemini citations are renumbered to the sources actually listed', async () => {
-  const ai = { async generate() { return { text: 'Evaluation checks outputs [3], retrieval supplies context [1].' }; } };
+  const ai = { async generate() { return { text: 'Evaluation checks outputs [3], retrieval supplies context [1] via documents[3].' }; } };
   const { reply } = createTutor({ retrieve: async () => sources, ai });
   const [answer] = await reply('student', 'How is RAG evaluated?');
-  assert.match(answer, /outputs \[1\], retrieval supplies context \[2\]/);
+  assert.match(answer, /outputs \[1\], retrieval supplies context \[2\] via documents\[3\]/);
   assert.match(answer, /\[1\] owner\/course — Evaluation\n.*rev\/2\n\n\[2\] owner\/course — Retrieval\n.*rev\/0\n/);
 });
 
@@ -203,6 +203,7 @@ test('keyword retrieval returns nothing for questions outside the course vocabul
   }));
   const retrieve = createRetriever({ chunks });
   assert.deepEqual(await retrieve('What is the capital of France?'), []);
+  assert.deepEqual(await retrieve('What is it?'), []);
   assert.equal((await retrieve('How does retrieval use an evidence corpus?')).length, 6);
 });
 

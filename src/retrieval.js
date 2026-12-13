@@ -53,7 +53,7 @@ export function createRetriever({ chunks, embeddingVersion: version }, ai) {
             (count * 2.2) / (count + 1.2 * (0.25 + 0.75 * length / avg));
         }
         const semantic = cosine(vector, chunk.vector);
-        return { chunk, score: lexical / (3 + lexical) + Math.max(0, semantic - 0.25), eligible: topic || (vector ? lexical > 0 : matched * 2 >= words.length) || semantic > 0.45 };
+        return { chunk, score: lexical / (3 + lexical) + Math.max(0, semantic - 0.25), eligible: topic || (vector ? lexical > 0 : matched > 0 && matched * 2 >= words.length) || semantic > 0.45 };
       })
       .filter(({ eligible }) => eligible)
       .sort((a, b) => b.score - a.score);
