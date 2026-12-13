@@ -3,7 +3,7 @@ const escape = (value) => String(value).replace(/[&<>"']/g, (char) => ({ '&': '&
 const catalog = {
   rag: ['Retrieval & RAG', 'Give your models the right knowledge, at the right time.', '⌘'],
   agents: ['AI agents', 'From answering questions to taking thoughtful action.', '⌁'],
-  chatbots: ['Conversational AI', 'Build chatbots that remember, respond, and connect.', '◫'],
+  chatbots: ['Chatbots', 'Build chatbots with conversation memory and streaming responses.', '◫'],
   prompting: ['Prompt engineering', 'Turn clear instructions into better model responses.', '>_'],
   transformers: ['Transformers', 'Understand the architecture behind modern language models.', '⋈'],
   'fine-tuning': ['Fine-tuning', 'Adapt a model to your own tasks and domain.', '⊕'],
@@ -29,6 +29,7 @@ function view(name) {
   });
   $('#page-label').textContent = { overview: 'Overview', path: 'Learning path', tutor: 'Ask your tutor' }[name];
   window.scrollTo({ top: 0, behavior: 'instant' });
+  if (name === 'tutor') revealMessage($('#messages > .bubble:last-child'));
 }
 
 function topicCard(slug, index) {
@@ -41,6 +42,7 @@ $('#studio-topic').innerHTML = Object.entries(catalog).map(([slug, [title]]) => 
 $('#today-label').textContent = new Intl.DateTimeFormat('en', { weekday: 'long', month: 'short', day: 'numeric' }).format(new Date());
 
 function render(data) {
+  const previousTopic = state?.quiz?.topic ?? state?.lesson?.topic;
   state = data;
   const { profile: p, score, lesson, quiz } = data;
   $('#connection-error').hidden = true;
@@ -70,7 +72,7 @@ function render(data) {
     $('#hero-description').textContent = `${catalog[topic]?.[0] ?? topic} · ${quiz ? `Question ${quiz.at + 1} of ${quiz.total}` : 'Your lesson is ready to continue.'}`;
     $('#continue-button').textContent = 'Continue learning ↗';
     $('#hero-footnote').textContent = 'Right where you left off.';
-    $('#studio-topic').value = topic;
+    if (topic !== previousTopic) $('#studio-topic').value = topic;
   } else {
     $('#hero-title').innerHTML = 'Big ideas start<br>with small lessons.';
     $('#hero-description').innerHTML = 'Explore retrieval-augmented generation.<br>Learn the concept. Put it into practice.';
@@ -84,6 +86,21 @@ function render(data) {
     activity.innerHTML = `<p class="eyebrow">YOUR CURRENT LESSON</p><h2>${escape(catalog[lesson.topic]?.[0] ?? lesson.topic)}</h2><p>Read the lesson in your conversation. When you’re ready, put your understanding to the test.</p><button class="button dark" data-message="ready" ${busy ? 'disabled' : ''}>I’m ready for the quiz →</button><button class="text-button" id="show-lesson">Show lesson again ↗</button>`;
   } else {
     activity.innerHTML = '<p class="eyebrow">A FRESH PERSPECTIVE</p><h2>Curiosity looks good on you.</h2><p>Choose a lesson below or ask a question. Your XP and daily challenges update as you go.</p>';
+  }
+}
+
+function revealMessage(bubble) {
+  if (!bubble || currentView !== 'tutor') return;
+  const log = $('#messages');
+  log.scrollTo({
+    top: log.scrollTop + bubble.getBoundingClientRect().top - log.getBoundingClientRect().top,
+    behavior: 'instant',
+  });
+}
+
+function showActivity() {
+  if (currentView === 'tutor' && matchMedia('(max-width:1000px)').matches) {
+    $('#active-activity').scrollIntoView({ block: 'start', behavior: 'instant' });
   }
 }
 
@@ -103,7 +120,6 @@ function append(text, kind = '', remember = true) {
     } else bubble.append(document.createTextNode(part));
   }
   $('#messages').append(bubble);
-  $('#messages').scrollTop = $('#messages').scrollHeight;
   if (remember && kind !== 'pending') { transcript.push({ text, kind }); transcript = transcript.slice(-40); saveChat(); }
   return bubble;
 }
@@ -124,31 +140,50 @@ function setBusy(value) {
 
 async function send(message) {
   if (busy || !message.trim()) return;
-  view('tutor');
+  if (currentView !== 'tutor') view('tutor');
+  const previousQuiz = state?.quiz;
+  const command = message.trim().toLowerCase();
   setBusy(true);
   append(message, 'mine');
   const pending = append('Connecting the dots…', 'pending', false);
+  revealMessage(pending);
   try {
     const data = await api('message', { message });
     pending.remove();
-    for (const reply of data.replies) append(reply);
+    const replies = data.replies.map((reply) => append(reply));
     render(data);
-    if (data.quiz && matchMedia('(max-width:700px)').matches) $('#active-activity').scrollIntoView({ block: 'start', behavior: 'smooth' });
+    revealMessage(replies[0]);
+    if (previousQuiz && /^[a-d]$/.test(command)) {
+      if (data.quiz) {
+        const feedback = document.createElement('p');
+        feedback.className = 'question';
+        feedback.textContent = data.replies[0].split('\n')[0].replaceAll('*', '');
+        $('#active-activity .eyebrow').after(feedback);
+      } else if (currentView === 'tutor') {
+        $('#messages').scrollIntoView({ block: 'start', behavior: 'instant' });
+      }
+    } else if (data.quiz?.at === 0 && (!previousQuiz || /^(?:quiz(?:\s|$)|ready$)/.test(command))) {
+      showActivity();
+    } else if (data.lesson && command.startsWith('learn ') && currentView === 'tutor') {
+      $('#messages').scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    }
   } catch (error) {
     pending.remove();
-    append(error.message || 'Could not connect. Please try your message again.', 'error');
+    revealMessage(append(error.message || 'Could not connect. Please try your message again.', 'error'));
     $('#message').value = message;
   } finally { setBusy(false); }
 }
 
 async function refresh(restore = false) {
+  if (busy) return;
+  setBusy(true);
   try {
     const data = await api('session'); render(data);
     if (restore && !transcript.length && data.lesson?.text) append('*Your current lesson*\n\n' + data.lesson.text);
   } catch (error) {
     $('#connection-error').textContent = 'Could not load your progress. Select Refresh in the tutor to reconnect. ' + error.message;
     $('#connection-error').hidden = false;
-  }
+  } finally { setBusy(false); }
 }
 
 document.addEventListener('click', (event) => {
@@ -161,10 +196,16 @@ document.addEventListener('click', (event) => {
     if (button.dataset.task === 'questions') { view('tutor'); $('#message').focus(); }
     else void send(button.dataset.task === 'lessons' ? 'learn rag' : 'quiz rag');
   }
-  if (button.id === 'show-lesson' && state?.lesson) { append('*Your current lesson*\n\n' + state.lesson.text); $('#messages').scrollIntoView({ block: 'center' }); }
+  if (button.id === 'show-lesson' && state?.lesson) {
+    revealMessage(append('*Your current lesson*\n\n' + state.lesson.text));
+    $('#messages').scrollIntoView({ block: 'center' });
+  }
 });
 $('#continue-button').addEventListener('click', () => {
-  if (state?.lesson || state?.quiz) view('tutor'); else void send('learn rag');
+  if (state?.lesson || state?.quiz) {
+    view('tutor');
+    if (state.quiz) showActivity();
+  } else void send('learn rag');
 });
 $('#studio-learn').addEventListener('click', () => void send('learn ' + $('#studio-topic').value));
 $('#studio-quiz').addEventListener('click', () => void send('quiz ' + $('#studio-topic').value));

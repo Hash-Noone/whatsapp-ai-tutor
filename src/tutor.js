@@ -2,6 +2,7 @@ import { topics } from './courses.js';
 import { createProgress } from './progress.js';
 
 const letters = 'ABCD';
+const topicQueries = { chatbots: 'Chatbots conversation running summary trim filter streaming partial responses' };
 const menu = [
   '*AI Tutor — AI engineering, one chat at a time*',
   'Ask an AI engineering question, or try:',
@@ -47,7 +48,9 @@ function citations(sources, refs) {
 }
 
 function excerpt(source) {
-  return source.text.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/\s+/g, ' ').slice(0, 460);
+  return source.text
+    .replace(/^`{3,}[^\n]*\n[\s\S]*?^`{3,}[^\n]*|^\$(?:demo|code)_\S+.*$/gm, '')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/\s+/g, ' ').trim().slice(0, 460);
 }
 
 function questionText(quiz) {
@@ -118,7 +121,7 @@ export function createTutor({ retrieve, ai, maxSessions = 2000, progress = creat
         item.options.every((option) => validText(option, 180)) && new Set(item.options.map(normalize)).size === 4 &&
         Number.isInteger(item.answer) && item.answer >= 0 && item.answer < 4 &&
         validText(item.explanation, 500) && validRef(item.source, sources));
-    const questions = valid ? response.questions : fallbackQuiz(sources);
+    const questions = valid ? response.questions : fallbackQuiz(sources, topicQueries[topic]);
     if (questions.length !== 3) return 'I couldn’t make a supported quiz from those lessons. Try a different topic.';
     session.lesson = null;
     session.quiz = { topic, sources, questions, at: 0, correct: 0 };
@@ -187,7 +190,7 @@ export function createTutor({ retrieve, ai, maxSessions = 2000, progress = creat
     if (match) {
       const topic = resolveTopic(match[2] ?? '');
       if (!topic) return ['Choose a topic from topics, then send ' + match[1] + ' <topic>.'];
-      const sources = await retrieve(topics[topic], topic);
+      const sources = await retrieve(topicQueries[topic] ?? topics[topic], topic);
       if (!sources.length) return [noSources];
       if (match[1] === 'quiz') return [await startQuiz(session, topic, sources)];
       const lesson = await writeAnswer({ topic: topics[topic] }, sources, true);
@@ -232,13 +235,18 @@ export function createTutor({ retrieve, ai, maxSessions = 2000, progress = creat
   };
 }
 
-function fallbackQuiz(sources) {
+function fallbackQuiz(sources, topicQuery = '') {
   const questions = [];
   const used = new Set();
+  const keywords = /\b[A-Za-z][a-z-]{5,}\b/g;
+  const topicWords = new Set(topicQuery.toLowerCase().match(keywords));
   for (const [index, source] of sources.entries()) {
     if (isLayout(source)) continue;
     const sample = excerpt(source).slice(0, 330);
-    const candidates = [...new Set(sample.match(/\b[A-Za-z][a-z-]{5,}\b/g) ?? [])];
+    const words = sample.match(keywords) ?? [];
+    const titleWords = new Set(source.title.toLowerCase().match(keywords));
+    const candidates = [...words.filter((word) => titleWords.has(word.toLowerCase())),
+      ...words.filter((word) => topicWords.has(word.toLowerCase())), ...words];
     const word = candidates.find((candidate) => !used.has(candidate.toLowerCase()));
     if (!word || sample.length < 60) continue;
     used.add(word.toLowerCase());
