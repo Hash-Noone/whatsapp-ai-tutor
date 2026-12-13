@@ -225,7 +225,7 @@ $('#continue-button').addEventListener('click', () => {
   if (state?.lesson || state?.quiz) {
     view('tutor');
     if (state.quiz) focusActivity();
-    else focusReply(append('*Your current lesson*\n\n' + state.lesson.text));
+    else focusReply(append('*Your current lesson*\n\n' + state.lesson.text, '', false));
   } else void send('learn rag');
 });
 $('#studio-learn').addEventListener('click', () => void send('learn ' + $('#studio-topic').value));

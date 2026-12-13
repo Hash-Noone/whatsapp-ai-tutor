@@ -9,6 +9,7 @@ async function openWebsite(initial = {}, response = {}) {
   const nodes = new Map();
   const calls = [];
   let focused;
+  let savedChat;
   function element(key) {
     return {
       key, dataset: {}, listeners: {}, children: [], value: '', scrollTop: 0, scrollHeight: 900,
@@ -43,11 +44,11 @@ async function openWebsite(initial = {}, response = {}) {
   };
   const actions = await runInNewContext('(async () => {' + script + '\nreturn { send, view, showJourney }; })()', {
     document, window: { scrollTo: (options) => calls.push({ target: 'window', ...options }) },
-    sessionStorage: { getItem: () => null, setItem() {} }, AbortSignal,
+    sessionStorage: { getItem: () => savedChat, setItem(_key, value) { savedChat = value; } }, AbortSignal,
     requestAnimationFrame: (callback) => callback(),
     fetch: async (_url, options) => ({ ok: true, json: async () => ({ ...base, ...(options.body ? response : initial) }) }),
   });
-  return { ...actions, node, calls, focused: () => focused, document,
+  return { ...actions, node, calls, focused: () => focused, document, saved: () => JSON.parse(savedChat || '[]'),
     click: (selector) => node(selector).listeners.click() };
 }
 
@@ -106,5 +107,19 @@ test('returning from a citation preserves feedback and its explanation link for 
   await new Promise(setImmediate);
   assert.deepEqual(page.node('#active-activity').children, [feedback, review]);
   review.listeners.click();
+  assert.equal(page.focused().className, 'bubble ');
+});
+
+test('resuming a lesson does not evict saved conversation entries at the history limit', async () => {
+  const lesson = { topic: 'rag', text: 'Lesson introduction' };
+  const page = await openWebsite({ lesson }, { lesson, replies: ['Answer'] });
+  for (let i = 0; i < 20; i++) await page.send('Question ' + i);
+  const before = page.saved();
+  assert.equal(before.length, 40);
+  for (let i = 0; i < 3; i++) {
+    page.view('overview');
+    page.click('#continue-button');
+  }
+  assert.deepEqual(page.saved(), before);
   assert.equal(page.focused().className, 'bubble ');
 });
