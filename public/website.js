@@ -115,8 +115,8 @@ async function api(path, body) {
   } catch (error) {
     throw new Error(error.name === 'TimeoutError' ? 'The tutor took too long to reply. Please try again.' : 'You seem to be offline. Check your connection and try again.');
   }
-  const data = await response.json().catch(() => ({}));
-  if (response.status === 409 && data.profile) render(data);
+  const data = await response.json().catch(() => null);
+  if (response.status === 409 && data?.profile) render(data);
   if (!response.ok || !data || typeof data !== 'object') throw new Error(data?.error || 'The tutor could not reply. Please try again.');
   return data;
 }
