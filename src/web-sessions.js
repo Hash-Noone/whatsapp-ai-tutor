@@ -5,7 +5,7 @@ import { dirname } from 'node:path';
 const hash = (value) => createHash('sha256').update(value).digest('hex');
 
 // Browser credentials are random capabilities. Only their hashes are saved.
-export function createWebSessions({ path, now = Date.now } = {}) {
+export function createWebSessions({ path, now = Date.now, maxSessions = 10_000 } = {}) {
   let saved = {};
   if (path) {
     try { saved = JSON.parse(readFileSync(path, 'utf8')); }
@@ -27,6 +27,9 @@ export function createWebSessions({ path, now = Date.now } = {}) {
     open(token) {
       if (/^[a-f0-9]{64}$/.test(token ?? '') && sessions.has(hash(token))) {
         return { token, ...sessions.get(hash(token)) };
+      }
+      if (sessions.size >= maxSessions) {
+        throw Object.assign(new Error('Browser session capacity reached. Please try again later.'), { status: 503 });
       }
       token = newToken();
       const session = { id: 'web:' + randomBytes(16).toString('hex'), linked: false };
