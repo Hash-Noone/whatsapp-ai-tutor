@@ -12,7 +12,7 @@ html,body{overflow-anchor:none}
 .journey-shortcut:hover{background:var(--lavender-soft)}
 .sidebar :focus-visible{outline-color:var(--lime)}
 .rank-card .card-topline .eyebrow{margin-bottom:0}
-.level-item.current span,.level-item.current p,.activity-card p{color:var(--hero-muted)}
+.level-item.current span,.level-item.current p,.level-item.earned span,.level-item.earned p,.activity-card p{color:var(--hero-muted)}
 .activity-card .quiz-feedback{color:var(--text);font-weight:650}
 .activity-card>.text-button{margin-bottom:12px}
 .level-item,.topic-card,.stat-card,.studio-sidebar,.quiz-option span{min-width:0;overflow-wrap:anywhere}
