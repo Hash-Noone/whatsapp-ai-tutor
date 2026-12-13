@@ -1,6 +1,7 @@
 import { topics } from './courses.js';
 import { createProgress } from './progress.js';
 import { tokens } from './retrieval.js';
+import { createHash } from 'node:crypto';
 
 const letters = 'ABCD';
 const menu = [
@@ -144,6 +145,13 @@ const isLayout = ({ text }) => {
   const lines = text.split('\n').filter((line) => line.trim());
   return lines.filter((line) => /^\s*\|/.test(line)).length * 2 >= lines.length || clean(text).length < 60;
 };
+function activityRevision(session) {
+  const { quiz, lesson } = session ?? {};
+  const activity = quiz ? {
+    topic: quiz.topic, at: quiz.at, question: quiz.questions[quiz.at].question, options: quiz.questions[quiz.at].options,
+  } : lesson ? { topic: lesson.topic, text: lesson.text, completed: Boolean(lesson.completed) } : null;
+  return activity ? createHash('sha256').update(JSON.stringify(activity)).digest('hex') : null;
+}
 
 export function createTutor({ retrieve, ai, maxSessions = 2000, progress = createProgress(), webSessions }) {
   const whatsappSessions = new Map();
@@ -296,6 +304,7 @@ export function createTutor({ retrieve, ai, maxSessions = 2000, progress = creat
       const session = sessionsFor(id).get(id);
       const quiz = session?.quiz;
       return {
+        revision: activityRevision(session),
         profile: progress.snapshot(id), topics,
         score: { answered: session?.answered ?? 0, correct: session?.correct ?? 0, completed: session?.completed ?? 0 },
         lesson: session?.lesson ? { topic: session.lesson.topic, text: session.lesson.text } : null,
@@ -303,8 +312,11 @@ export function createTutor({ retrieve, ai, maxSessions = 2000, progress = creat
           question: quiz.questions[quiz.at].question, options: quiz.questions[quiz.at].options } : null,
       };
     },
-    reply(id, text) {
+    reply(id, text, { expectedRevision } = {}) {
       const pending = (queues.get(id) ?? Promise.resolve()).catch(() => {}).then(async () => {
+        if (expectedRevision !== undefined && expectedRevision !== activityRevision(sessionsFor(id).get(id))) {
+          throw Object.assign(new Error('Your lesson or quiz changed in another tab or WhatsApp. Review your current activity and try again.'), { status: 409 });
+        }
         const rewards = [progress.record(id)];
         const replies = await handle(id, text, (...events) => rewards.push(progress.record(id, events)));
         const summary = rewards.filter(Boolean).join('\n');
