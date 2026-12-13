@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { embeddingVersion } from './gemini.js';
 
 const stop = new Set('a an and are as at be by can do for from how i in is it of on or that the this to use was what when where which with you your'.split(' '));
-const tokens = (text) => (text.toLowerCase().match(/[a-z][a-z0-9-]*/g) ?? [])
+export const tokens = (text) => (text.toLowerCase().match(/[a-z][a-z0-9-]*/g) ?? [])
   .filter((word) => word.length > 1 && !stop.has(word))
   .map((word) => word.replace(/(?<=.{3})s$/, ''));
 
@@ -27,6 +27,7 @@ export function createRetriever({ chunks, embeddingVersion: version }, ai) {
     return { chunk, counts, length: words.length };
   });
   const avg = docs.reduce((sum, doc) => sum + doc.length, 0) / docs.length || 1;
+  const common = Math.min(3, Math.ceil(docs.length / 200));
 
   return async function retrieve(query, topic, limit = 6) {
     const words = [...new Set(tokens(query))];
@@ -38,17 +39,21 @@ export function createRetriever({ chunks, embeddingVersion: version }, ai) {
         console.warn(error.message + '; using keyword retrieval.');
       }
     }
+    const known = words.filter((word) => (frequency.get(word) ?? 0) >= common).length;
+    if (!topic && !vector && known * 2 < words.length) return [];
     const ranked = docs.filter(({ chunk }) => !topic || chunk.topic === topic)
       .map(({ chunk, counts, length }) => {
         let lexical = 0;
+        let matched = 0;
         for (const word of words) {
           const count = counts.get(word) ?? 0;
+          if (count) matched++;
           const df = frequency.get(word) ?? 0;
           if (count) lexical += Math.log(1 + (docs.length - df + 0.5) / (df + 0.5)) *
             (count * 2.2) / (count + 1.2 * (0.25 + 0.75 * length / avg));
         }
         const semantic = cosine(vector, chunk.vector);
-        return { chunk, score: lexical / (3 + lexical) + Math.max(0, semantic - 0.25), eligible: topic || lexical > 0 || semantic > 0.45 };
+        return { chunk, score: lexical / (3 + lexical) + Math.max(0, semantic - 0.25), eligible: topic || (vector ? lexical > 0 : matched * 2 >= words.length) || semantic > 0.45 };
       })
       .filter(({ eligible }) => eligible)
       .sort((a, b) => b.score - a.score);

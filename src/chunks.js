@@ -44,7 +44,7 @@ export function chunkLesson(text, title, limit = 1400) {
     const section = !fenced && line.match(/^#{1,6}\s+(.+?)\s*#*$/);
     if (section) {
       flush();
-      heading = section[1];
+      heading = section[1].replace(/\s*\[\[[^\]]*\]\]\s*$/, '');
       continue;
     }
     let rest = line;

@@ -1,5 +1,6 @@
 import { topics } from './courses.js';
 import { createProgress } from './progress.js';
+import { tokens } from './retrieval.js';
 
 const letters = 'ABCD';
 const menu = [
@@ -39,15 +40,87 @@ function resolveTopic(text) {
   return Object.keys(topics).find((key) => key === slug || normalize(topics[key]) === slug);
 }
 
+function sourceTitle({ title = '', url }) {
+  const text = title.replace(/\[\[[^\]]*\]\]/g, '').replace(/[*_`]/g, '').trim();
+  if (text && !/^(?:readme|index|introduction|overview|summary|lessons?|examples?|exercises?|learning goals|\d+(?:\.\d+)*)$/i.test(text)) return text;
+  let parts = [];
+  try {
+    parts = decodeURIComponent(new URL(url).pathname).split('/').slice(5).map((part) => part.replace(/\.(?:mdx?|ipynb)$/i, ''));
+  } catch {}
+  if (parts.length > 1 && /^(?:readme|index)$/i.test(parts.at(-1))) parts.pop();
+  const file = (/^\d+$/.test(parts.at(-1) ?? '') ? parts.slice(-2).join(' / ') : parts.at(-1) ?? '').replaceAll('_', ' ');
+  if (!file) return text && !/^(?:readme|index)$/i.test(text) ? text : 'Course overview';
+  return text && !/^(?:readme|index|\d+(?:\.\d+)*)$/i.test(text) ? file + ' · ' + text : file;
+}
+
 function citations(sources, refs) {
   return [...new Set(refs)].map((id) => {
     const source = sources[id - 1];
-    return '[' + id + '] ' + source.repo + ' — ' + source.title + '\n' + source.url;
+    return '[' + id + '] ' + source.repo + ' — ' + sourceTitle(source) + '\n' + source.url;
   }).join('\n\n');
 }
 
-function excerpt(source) {
-  return source.text.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/\s+/g, ' ').slice(0, 460);
+const entities = { '&nbsp;': ' ', '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" };
+function clean(text) {
+  return text
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/gm, ' ')
+    .replace(/^[^<>]*="[^<>]*\/?>/, ' ')
+    .replace(/<\/?[A-Za-z][^>]*>/g, ' ')
+    .replace(/<[A-Za-z][^>]*$/, ' ')
+    .replace(/_?\(?Click the image above[^)\n]*?lesson\)?_?/gi, ' ')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[\[[^\]]*\]\]/g, '')
+    .replace(/https?:\/\/\S+/g, '')
+    .replace(/&(?:nbsp|amp|lt|gt|quot|#39);/g, (entity) => entities[entity])
+    .replace(/^\s*>\s?(?:\[![A-Z]+\]\s*)?/gm, '')
+    .replace(/\$(?:code|demo)_\w+/g, '')
+    .replace(/(\*\*|__)(.+?)\1/g, '$2')
+    .replace(/\s+/g, ' ').trim();
+}
+
+function excerpt(source, max = 460, query = '') {
+  const text = clean(source.text);
+  if (text.length <= max) return text;
+  const sentences = text.split(/(?<=[.!?])\s+/);
+  const words = new Set(tokens(query));
+  let start = 0;
+  if (words.size) {
+    let best = 0;
+    sentences.forEach((sentence, i) => {
+      const hits = new Set(tokens(sentence).filter((word) => words.has(word))).size;
+      if (hits > best) [best, start] = [hits, i];
+    });
+  }
+  let out = '';
+  for (const sentence of sentences.slice(start)) {
+    if ((out + ' ' + sentence).length > max) break;
+    out = out ? out + ' ' + sentence : sentence;
+  }
+  const rest = text.slice(text.indexOf(sentences[start]) + out.length).trim();
+  if (rest && out.length < max / 2) {
+    const room = max - out.length - (out ? 2 : 1);
+    const cut = rest.lastIndexOf(' ', room);
+    out = (out ? out + ' ' : '') + rest.slice(0, cut > room / 2 ? cut : room).replace(/[\s,;:–—-]+$/, '') + '…';
+  }
+  return out;
+}
+
+function pick(sources, count) {
+  const prose = sources.filter((source) => !isLayout(source));
+  const pool = prose.length ? prose : sources;
+  const chosen = [];
+  for (const source of pool) if (chosen.length < count && !chosen.some(({ url }) => url === source.url)) chosen.push(source);
+  for (const source of pool) if (chosen.length < count && !chosen.includes(source)) chosen.push(source);
+  return chosen;
+}
+
+function whatsappMarkup(text) {
+  return text
+    .replace(/\[([^\]]+)\]\((?:https?:)?[^)]*\)/g, '$1')
+    .replace(/^#{1,6}\s+(.+?)\s*#*$/gm, '*$1*')
+    .replace(/\*\*(.+?)\*\*/g, '*$1*')
+    .replace(/__(.+?)__/g, '_$1_');
 }
 
 function questionText(quiz) {
@@ -62,7 +135,11 @@ function questionText(quiz) {
 
 const validText = (value, max) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
 const validRef = (value, sources) => Number.isInteger(value) && value >= 1 && value <= sources.length;
-const isLayout = ({ text }) => /^\s*<table\b/i.test(text);
+const isLayout = ({ text }) => {
+  if (/^\s*<table\b/i.test(text)) return true;
+  const lines = text.split('\n').filter((line) => line.trim());
+  return lines.filter((line) => /^\s*\|/.test(line)).length * 2 >= lines.length || clean(text).length < 60;
+};
 
 export function createTutor({ retrieve, ai, maxSessions = 2000, progress = createProgress(), webSessions }) {
   const whatsappSessions = new Map();
@@ -87,23 +164,29 @@ export function createTutor({ retrieve, ai, maxSessions = 2000, progress = creat
   async function writeAnswer(input, sources, lesson) {
     const instruction = lesson
       ? 'Teach a short beginner-friendly lesson for the given topic, with practical context.'
-      : 'Answer the question concisely. If the excerpts do not support the answer, return {"text":""} instead.';
-    const answer = await generate(instruction + ' Every factual paragraph must cite its sources inline using [1] style citations. Use at most 1300 characters.', input, sources, answerSchema);
+      : 'Answer the AI engineering question concisely. If it is not about AI engineering, or the excerpts do not explain the answer (passing mentions, code samples and example inputs are not support), return {"text":""} instead.';
+    const answer = await generate(instruction + ' Every factual paragraph must cite its sources inline using [1] style citations. Use at most 1300 characters of plain text formatted for WhatsApp: *single asterisks* for emphasis, no headings, tables or links.', input, sources, answerSchema);
     if (answer?.text === '' && !lesson) return { text: noSources };
     if (validText(answer?.text, 1800)) {
       const inlineRefs = [...answer.text.matchAll(/\[(\d+(?:\s*,\s*\d+)*)\]/g)]
         .flatMap((match) => match[1].split(',').map(Number));
       if (inlineRefs.length && inlineRefs.every((ref) => validRef(ref, sources))) {
-        return { text: answer.text + '\n\n*Sources*\n' + citations(sources, inlineRefs), sources };
+        const order = [...new Set(inlineRefs)];
+        const used = order.map((ref) => sources[ref - 1]);
+        const text = whatsappMarkup(answer.text).replace(/\[(\d+(?:\s*,\s*\d+)*)\]/g, (_, list) =>
+          '[' + list.split(',').map((ref) => order.indexOf(Number(ref)) + 1).join(', ') + ']');
+        return { text: text + '\n\n*Sources*\n' + citations(used, used.map((_, i) => i + 1)), sources: lesson ? sources : used };
       }
     }
 
-    const extracts = (lesson ? sources.filter((source) => !isLayout(source)) : sources).slice(0, lesson ? 3 : 2)
-      .map((source) => ({ ...source, text: excerpt(source).slice(0, lesson ? 330 : 460) }));
+    const query = input.question ?? '';
+    const extracts = pick(sources, lesson ? 3 : 2)
+      .map((source) => ({ ...source, text: excerpt(source, lesson ? 330 : 460, query) }));
     const refs = extracts.map((_, index) => index + 1);
     return {
-      text: '*From the curated courses* (extracts)\n\n' + refs.map((id) =>
-        '[' + id + '] ' + extracts[id - 1].text).join('\n\n') + '\n\n*Sources*\n' + citations(extracts, refs),
+      text: '*From the curated courses*\n\n' + refs.map((id) =>
+        '[' + id + '] ' + extracts[id - 1].text).join('\n\n') + '\n\n*Sources*\n' + citations(extracts, refs) +
+        (lesson ? '' : '\n\nOpen a source to keep reading.'),
       sources: extracts,
     };
   }
@@ -237,7 +320,7 @@ function fallbackQuiz(sources) {
   const used = new Set();
   for (const [index, source] of sources.entries()) {
     if (isLayout(source)) continue;
-    const sample = excerpt(source).slice(0, 330);
+    const sample = excerpt(source, 330);
     const candidates = [...new Set(sample.match(/\b[A-Za-z][a-z-]{5,}\b/g) ?? [])];
     const word = candidates.find((candidate) => !used.has(candidate.toLowerCase()));
     if (!word || sample.length < 60) continue;
