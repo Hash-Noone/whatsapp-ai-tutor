@@ -1,5 +1,6 @@
 import { topics } from './courses.js';
 import { createProgress } from './progress.js';
+import { createHash } from 'node:crypto';
 
 const letters = 'ABCD';
 const menu = [
@@ -63,6 +64,9 @@ function questionText(quiz) {
 const validText = (value, max) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
 const validRef = (value, sources) => Number.isInteger(value) && value >= 1 && value <= sources.length;
 const isLayout = ({ text }) => /^\s*<table\b/i.test(text);
+const quizRevision = (quiz) => quiz ? createHash('sha256').update(JSON.stringify({
+  topic: quiz.topic, at: quiz.at, question: quiz.questions[quiz.at].question, options: quiz.questions[quiz.at].options,
+})).digest('hex') : null;
 
 export function createTutor({ retrieve, ai, maxSessions = 2000, progress = createProgress(), webSessions }) {
   const whatsappSessions = new Map();
@@ -212,12 +216,15 @@ export function createTutor({ retrieve, ai, maxSessions = 2000, progress = creat
         profile: progress.snapshot(id), topics,
         score: { answered: session?.answered ?? 0, correct: session?.correct ?? 0, completed: session?.completed ?? 0 },
         lesson: session?.lesson ? { topic: session.lesson.topic, text: session.lesson.text } : null,
-        quiz: quiz ? { topic: quiz.topic, at: quiz.at, total: quiz.questions.length,
+        quiz: quiz ? { revision: quizRevision(quiz), topic: quiz.topic, at: quiz.at, total: quiz.questions.length,
           question: quiz.questions[quiz.at].question, options: quiz.questions[quiz.at].options } : null,
       };
     },
-    reply(id, text) {
+    reply(id, text, { expectedQuiz } = {}) {
       const pending = (queues.get(id) ?? Promise.resolve()).catch(() => {}).then(async () => {
+        if (expectedQuiz !== undefined && expectedQuiz !== quizRevision(sessionsFor(id).get(id)?.quiz)) {
+          throw Object.assign(new Error('Your quiz changed in another tab or WhatsApp. Review the current question and try again.'), { status: 409 });
+        }
         const rewards = [progress.record(id)];
         const replies = await handle(id, text, (...events) => rewards.push(progress.record(id, events)));
         const summary = rewards.filter(Boolean).join('\n');

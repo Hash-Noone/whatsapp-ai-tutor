@@ -111,6 +111,7 @@ function append(text, kind = '', remember = true) {
 async function api(path, body) {
   const response = await fetch('./api/web/' + path, { method: body ? 'POST' : 'GET', headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(90_000) });
   const data = await response.json();
+  if (response.status === 409 && data.profile) render(data);
   if (!response.ok) throw new Error(data.error || 'The tutor could not connect. Try again.');
   return data;
 }
@@ -129,7 +130,7 @@ async function send(message) {
   append(message, 'mine');
   const pending = append('Connecting the dots…', 'pending', false);
   try {
-    const data = await api('message', { message });
+    const data = await api('message', { message, expectedQuiz: state?.quiz?.revision ?? null });
     pending.remove();
     for (const reply of data.replies) append(reply);
     render(data);

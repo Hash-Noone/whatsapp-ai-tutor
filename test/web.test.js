@@ -41,7 +41,7 @@ test('browser identity persists and isolates profiles; quiz snapshots never reve
   assert.equal(data.quiz.options.length, 4);
   assert.equal(data.quiz.answer, undefined);
   assert.equal(data.quiz.sources, undefined);
-  const graded = await (await first.post('message', { message: 'A' })).json();
+  const graded = await (await first.post('message', { message: 'A', expectedQuiz: data.quiz.revision })).json();
   assert.equal(graded.quiz.at, 1);
   assert.ok(graded.profile.xp > 0);
   assert.equal((await first.get()).profile.xp, graded.profile.xp);
@@ -68,7 +68,7 @@ test('one-time WhatsApp pairing continues the exact quiz, XP, and subsequent Wha
   assert.deepEqual(linked.quiz, before.quiz);
   assert.equal(linked.profile.xp, before.profile.xp);
   assert.equal((await (await browser()).post('link', { code })).status, 400);
-  await web.post('message', { message: 'B' });
+  await web.post('message', { message: 'B', expectedQuiz: linked.quiz.revision });
   assert.equal(tutor.state(id).quiz.at, 2);
   assert.equal(tutor.state(id).profile.xp, (await web.get()).profile.xp);
 });
@@ -88,6 +88,25 @@ test('codes expire, replacement revokes older codes, and browser credentials are
   assert.equal(readFileSync(path, 'utf8').includes(web.token), false);
   assert.equal(createWebSessions({ path }).open(web.token).id, 'whatsapp:12345');
   assert.notEqual(store.open('guessed-token').id, 'whatsapp:12345');
+});
+
+test('stale and simultaneous web answers never grade a question the browser has not seen', async (t) => {
+  const { tutor, browser } = await setup(t);
+  const id = 'whatsapp:56789';
+  await tutor.reply(id, 'quiz rag');
+  const [pair] = await tutor.reply(id, 'website');
+  const web = await browser();
+  const linked = await (await web.post('link', { code: pair.match(/code: ([A-F0-9]{10})/)[1] })).json();
+  await tutor.reply(id, 'A');
+  const before = tutor.state(id);
+  const stale = await web.post('message', { message: 'B', expectedQuiz: linked.quiz.revision });
+  assert.equal(stale.status, 409);
+  assert.deepEqual((await stale.json()).quiz, before.quiz);
+  assert.deepEqual(tutor.state(id), before);
+  const responses = await Promise.all([0, 1].map(() => web.post('message', { message: 'B', expectedQuiz: before.quiz.revision })));
+  assert.deepEqual(responses.map((response) => response.status).sort(), [200, 409]);
+  assert.equal(tutor.state(id).quiz.at, 2);
+  assert.equal(tutor.state(id).score.answered, 2);
 });
 
 test('web API rejects cross-origin writes, invalid messages, and repeated code guesses', async (t) => {
