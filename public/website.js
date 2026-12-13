@@ -130,7 +130,7 @@ async function send(message) {
   append(message, 'mine');
   const pending = append('Connecting the dots…', 'pending', false);
   try {
-    const data = await api('message', { message, expectedQuiz: state?.quiz?.revision ?? null });
+    const data = await api('message', { message, expectedRevision: state?.revision ?? null });
     pending.remove();
     for (const reply of data.replies) append(reply);
     render(data);

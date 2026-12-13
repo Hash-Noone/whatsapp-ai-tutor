@@ -47,7 +47,7 @@ export function createApp({ tutor, whatsapp = {}, fetcher = fetch, webSessions =
     if (typeof message !== 'string' || !message.trim() || message.length > 4096) return res.status(400).json({ error: 'Enter a message up to 4096 characters.' });
     if (!budget('learner:' + req.learner.id, 20) || !budget('ai:global', 100)) return res.status(429).json({ error: 'You’re moving fast! Try again in a minute.' });
     let replies;
-    try { replies = await tutor.reply(req.learner.id, message, { expectedQuiz: req.body.expectedQuiz ?? null }); }
+    try { replies = await tutor.reply(req.learner.id, message, { expectedRevision: req.body.expectedRevision ?? null }); }
     catch (error) {
       if (error.status === 409) return res.status(409).json({ error: error.message, ...state(req.learner) });
       throw error;
