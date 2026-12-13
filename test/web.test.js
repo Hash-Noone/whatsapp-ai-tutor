@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { get } from 'node:http';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -108,4 +109,18 @@ test('daily snapshot rolls over without awarding XP or carrying stale task count
   assert.equal(after.xp, before.xp);
   assert.equal(after.streak, 0);
   assert.ok(after.tasks.every((task) => task.count === 0));
+});
+
+test('public web profiles require HTTPS and receive Secure cookies', async (t) => {
+  const { base } = await setup(t);
+  const request = (headers) => new Promise((resolve, reject) => {
+    get(base + '/api/web/session', { headers }, (response) => { response.resume(); resolve(response); }).on('error', reject);
+  });
+  const insecure = await request({ host: 'tutor.example' });
+  assert.equal(insecure.statusCode, 426);
+  assert.equal(insecure.headers['set-cookie'], undefined);
+  const secure = await request({ host: 'tutor.example', 'x-forwarded-proto': 'https' });
+  assert.equal(secure.statusCode, 200);
+  assert.match(secure.headers['set-cookie'][0], /; Secure/);
+  assert.match(secure.headers['set-cookie'][0], /; HttpOnly/);
 });

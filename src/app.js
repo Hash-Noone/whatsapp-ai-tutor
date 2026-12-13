@@ -26,6 +26,9 @@ export function createApp({ tutor, whatsapp = {}, fetcher = fetch, webSessions =
   }
   app.use('/api/web', express.json({ limit: '16kb' }), (req, res, next) => {
     res.set('Cache-Control', 'no-store');
+    const local = ['localhost', '127.0.0.1', '[::1]'].includes(req.hostname);
+    const secure = req.secure || req.get('x-forwarded-proto') === 'https';
+    if (!local && !secure) return res.status(426).json({ error: 'Open the website over HTTPS to protect your learning profile.' });
     if (req.method !== 'GET' && req.get('origin')) {
       let origin;
       try { origin = new URL(req.get('origin')).host; } catch {}
@@ -34,7 +37,7 @@ export function createApp({ tutor, whatsapp = {}, fetcher = fetch, webSessions =
     if (!budget('ip:' + req.ip, 90)) return res.status(429).json({ error: 'A little breather! Please try again in a minute.' });
     const token = req.get('cookie')?.split(';').map((part) => part.trim()).find((part) => part.startsWith('tutor_session='))?.slice(14);
     req.learner = webSessions.open(token);
-    res.cookie('tutor_session', req.learner.token, { httpOnly: true, sameSite: 'lax', secure: req.secure || req.get('x-forwarded-proto') === 'https', maxAge: 365 * 24 * 60 * 60_000, path: '/' });
+    res.cookie('tutor_session', req.learner.token, { httpOnly: true, sameSite: 'lax', secure: secure || !local, maxAge: 365 * 24 * 60 * 60_000, path: '/' });
     next();
   });
   const state = (learner) => ({ ...tutor.state(learner.id), linked: learner.linked });
