@@ -16,7 +16,7 @@ const sources = Array.from({ length: 4 }, (_, i) => ({ topic: 'rag', title: 'Ret
 
 async function setup(t, sessionOptions) {
   const webSessions = createWebSessions(sessionOptions);
-  const tutor = createTutor({ retrieve: async () => sources, webSessions });
+  const tutor = createTutor({ retrieve: async (_query, topic) => sources.map((source) => ({ ...source, topic })), webSessions });
   const server = createApp({ tutor, webSessions }).listen(0, '127.0.0.1');
   await once(server, 'listening'); t.after(() => server.close());
   const base = 'http://127.0.0.1:' + server.address().port;
@@ -71,6 +71,43 @@ test('one-time WhatsApp pairing continues the exact quiz, XP, and subsequent Wha
   await web.post('message', { message: 'B', expectedRevision: linked.revision });
   assert.equal(tutor.state(id).quiz.at, 2);
   assert.equal(tutor.state(id).profile.xp, (await web.get()).profile.xp);
+});
+
+test('browser learners can finish a chatbot lesson quiz, skip to testing, and switch topics', async (t) => {
+  const { browser } = await setup(t);
+  const learner = await browser();
+  let revision = learner.state.revision;
+  const send = async (message) => {
+    const response = await learner.post('message', { message, expectedRevision: revision });
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    revision = data.revision;
+    return data;
+  };
+  assert.equal(Object.keys(learner.state.topics).length, 10);
+  assert.equal(learner.state.topics.chatbots, 'Chatbots');
+  const taught = await send('learn chatbots');
+  assert.match(taught.lesson.text, /From the curated courses/);
+  assert.equal(taught.lesson.topic, 'chatbots');
+  assert.equal(taught.quiz, null);
+  const ready = await send('ready');
+  assert.equal(ready.lesson, null);
+  assert.equal(ready.quiz.topic, 'chatbots');
+  assert.equal(ready.quiz.at, 0);
+  for (const answer of ['B', 'C', 'D']) await send(answer);
+  assert.deepEqual((await learner.get()).score, { correct: 3, answered: 3, completed: 1 });
+  assert.equal((await learner.get()).quiz, null);
+  const direct = await send('quiz agents');
+  assert.equal(direct.lesson, null);
+  assert.equal(direct.quiz.topic, 'agents');
+  assert.equal((await send('B')).quiz.at, 1);
+  const switched = await send('quiz chatbots');
+  assert.equal(switched.lesson, null);
+  assert.equal(switched.quiz.topic, 'chatbots');
+  assert.equal(switched.quiz.at, 0);
+  const next = await send('learn rag');
+  assert.equal(next.lesson.topic, 'rag');
+  assert.equal(next.quiz, null);
 });
 
 test('codes expire, replacement revokes older codes, and browser credentials are hashed on disk', () => {

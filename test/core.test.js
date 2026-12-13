@@ -28,7 +28,7 @@ test('chatbot curation selects only the intended lessons and supports learn and 
   assert(!chatbotCourses[1][2].test('guides/05_chatbots/unrelated.md'));
 
   const { reply } = createTutor({ retrieve: async (query, topic) => {
-    assert.equal(query, 'Chatbots');
+    assert.match(query, /Chatbots.*conversation.*summary.*streaming/);
     assert.equal(topic, 'chatbots');
     return sources.map((source) => ({ ...source, topic }));
   } });
@@ -36,6 +36,39 @@ test('chatbot curation selects only the intended lessons and supports learn and 
   assert.match((await reply('learner', 'learn chatbots'))[0], /Mini lesson: Chatbots/);
   assert.match((await reply('learner', 'ready'))[0], /Chatbots · Question 1\/3/);
   assert.match((await reply('tester', 'quiz chatbots'))[0], /Chatbots · Question 1\/3/);
+});
+
+test('offline chatbot lessons and quizzes leave Gradio directives and fenced examples out of prose', async () => {
+  const passages = [
+    { ...sources[0], title: 'Streaming chatbots', text: 'Suppose your model supports streaming: you can send a series of partial responses while it generates text.\n\n```python\nprint("example")\n```\n$demo_chatbot_streaming' },
+    ...sources.slice(1),
+  ];
+  const { reply, state } = createTutor({ retrieve: async () => passages });
+  const [lesson] = await reply('learner', 'learn chatbots');
+  assert.match(lesson, /series of partial responses/);
+  assert.doesNotMatch(lesson, /print\("example"\)|\$demo_chatbot/);
+  await reply('learner', 'ready');
+  assert.match(state('learner').quiz.question, /supports ____/);
+  assert.ok(state('learner').quiz.options.includes('streaming'));
+});
+
+test('offline lesson and quiz excerpts preserve link labels without HTML or Markdown link syntax', async () => {
+  const passages = [
+    { ...sources[0], text: 'Retrieval grounds answers. Read the <A href="https://example.org/chat" title="a > b">community notes</A>, [the guide](https://example.org/Guide_(intro)), and [the overview][intro].\n\n[intro]: https://example.org/overview' },
+    ...sources.slice(1),
+  ];
+  const { reply, state } = createTutor({ retrieve: async () => passages });
+  const [lesson] = await reply('learner', 'learn rag');
+  const check = (text) => {
+    assert.match(text, /Read the community notes, the guide, and the overview\./);
+    assert.doesNotMatch(text, /<\/?a\b|example\.org|\[intro\]/i);
+  };
+  check(lesson);
+  assert.ok(lesson.includes(sources[0].url));
+  await reply('learner', 'ready');
+  check(state('learner').quiz.question);
+  await reply('tester', 'quiz agents');
+  check(state('tester').quiz.question);
 });
 
 test('notebook Markdown and section titles survive chunking; output and images do not', () => {
