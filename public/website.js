@@ -77,9 +77,9 @@ $('#all-topics').innerHTML = Object.keys(catalog).map(topicCard).join('');
 $('#studio-topic').innerHTML = Object.entries(catalog).map(([slug, [title]]) => `<option value="${slug}">${title}</option>`).join('');
 $('#today-label').textContent = new Intl.DateTimeFormat('en', { weekday: 'long', month: 'short', day: 'numeric' }).format(new Date());
 
-function render(data) {
+function render(data, { preserveFeedback = true } = {}) {
   const activity = $('#active-activity');
-  const sameQuiz = data.quiz && JSON.stringify(data.quiz) === JSON.stringify(state?.quiz);
+  const sameQuiz = preserveFeedback && data.quiz && JSON.stringify(data.quiz) === JSON.stringify(state?.quiz);
   const feedback = sameQuiz && activity.querySelector('.quiz-feedback');
   const review = sameQuiz && activity.querySelector('.quiz-review');
   state = data;
@@ -252,7 +252,7 @@ $('#connect-form').addEventListener('submit', async (event) => {
     $('#messages').replaceChildren();
     append('Your WhatsApp learning is connected. Your XP, streak, and active lesson or quiz are now shared.');
     if (data.lesson?.text) append('*Your current lesson*\n\n' + data.lesson.text);
-    render(data); $('#connect-code').value = ''; $('#connect-dialog').close(); view('tutor');
+    render(data, { preserveFeedback: false }); $('#connect-code').value = ''; $('#connect-dialog').close(); view('tutor');
   } catch (error) { $('#connect-status').textContent = error.message; }
   finally { $('#connect-submit').disabled = false; }
 });

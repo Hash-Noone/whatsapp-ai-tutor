@@ -18,7 +18,8 @@ async function openWebsite(initial = {}, response = {}) {
       get innerHTML() { return this.html; },
       querySelector(selector) { return this.children.find((child) => child.className?.split(' ').includes(selector.slice(1))); },
       addEventListener(event, callback) { this.listeners[event] = callback; },
-      setAttribute() {}, removeAttribute() {}, replaceWith() {}, remove() {},
+      setAttribute() {}, removeAttribute() {}, replaceWith() {}, remove() {}, close() {},
+      replaceChildren(...children) { this.children = children; },
       append(...children) { this.children.push(...children); },
       prepend(...children) { this.children.unshift(...children); },
       focus() { focused = this; },
@@ -122,4 +123,18 @@ test('resuming a lesson does not evict saved conversation entries at the history
   }
   assert.deepEqual(page.saved(), before);
   assert.equal(page.focused().className, 'bubble ');
+});
+
+test('pairing replaces quiz feedback even when the linked quiz matches the browser quiz', async () => {
+  const quiz = { topic: 'rag', at: 1, total: 3, question: 'What grounds an answer?', options: ['Context', 'Guessing'] };
+  const page = await openWebsite({ quiz }, { linked: true, quiz, replies: ['✓ Correct!\nOld explanation', 'Next question'] });
+  await page.send('A');
+  assert(page.node('#active-activity').querySelector('.quiz-review'));
+  const oldReply = page.node('#messages').children.at(-2);
+  await page.node('#connect-form').listeners.submit({ preventDefault() {} });
+  assert.equal(page.node('#active-activity').querySelector('.quiz-feedback'), undefined);
+  assert.equal(page.node('#active-activity').querySelector('.quiz-review'), undefined);
+  assert(!page.node('#messages').children.includes(oldReply));
+  assert.equal(page.saved().length, 1);
+  assert.match(page.saved()[0].text, /WhatsApp learning is connected/);
 });
