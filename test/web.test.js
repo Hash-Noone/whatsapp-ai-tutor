@@ -14,8 +14,8 @@ const sources = Array.from({ length: 4 }, (_, i) => ({ topic: 'rag', title: 'Ret
   text: ['Retrieval', 'Documents', 'Embeddings', 'Generation'][i] + ' connects a language model to relevant knowledge from a trusted collection of documents. Use the resulting context to ground the response.',
   repo: 'example/course', url: 'https://github.com/example/course/blob/main/lesson.md' }));
 
-async function setup(t) {
-  const webSessions = createWebSessions();
+async function setup(t, sessionOptions) {
+  const webSessions = createWebSessions(sessionOptions);
   const tutor = createTutor({ retrieve: async () => sources, webSessions });
   const server = createApp({ tutor, webSessions }).listen(0, '127.0.0.1');
   await once(server, 'listening'); t.after(() => server.close());
@@ -148,6 +148,16 @@ test('anonymous session growth is bounded without evicting existing paired crede
   const restarted = createWebSessions({ path, maxSessions: 2 });
   assert.throws(() => restarted.open(), { status: 503 });
   assert.equal(restarted.open(first.token).linked, true);
+});
+
+test('full browser store returns a capacity response while existing browsers continue', async (t) => {
+  const { base, browser } = await setup(t, { maxSessions: 1 });
+  const existing = await browser();
+  const full = await fetch(base + '/api/web/session');
+  assert.equal(full.status, 503);
+  assert.match((await full.json()).error, /capacity/);
+  assert.equal(full.headers.get('set-cookie'), null);
+  assert.deepEqual(await existing.get(), existing.state);
 });
 
 test('daily snapshot rolls over without awarding XP or carrying stale task counters', () => {

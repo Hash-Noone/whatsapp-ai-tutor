@@ -36,7 +36,11 @@ export function createApp({ tutor, whatsapp = {}, fetcher = fetch, webSessions =
     }
     if (!budget('ip:' + req.ip, 90)) return res.status(429).json({ error: 'A little breather! Please try again in a minute.' });
     const token = req.get('cookie')?.split(';').map((part) => part.trim()).find((part) => part.startsWith('tutor_session='))?.slice(14);
-    req.learner = webSessions.open(token);
+    try { req.learner = webSessions.open(token); }
+    catch (error) {
+      if (error.status === 503) return res.status(503).json({ error: 'Browser session capacity reached. Existing browsers can continue; please try again later.' });
+      throw error;
+    }
     res.cookie('tutor_session', req.learner.token, { httpOnly: true, sameSite: 'lax', secure: secure || !local, maxAge: 365 * 24 * 60 * 60_000, path: '/' });
     next();
   });
