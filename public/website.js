@@ -160,6 +160,11 @@ document.addEventListener('click', (event) => {
   if (button.hasAttribute('data-connect')) { $('#connect-status').textContent = ''; $('#connect-dialog').showModal(); }
   if (button.dataset.task) {
     if (button.dataset.task === 'questions') { view('tutor'); $('#message').focus(); }
+    else if (state?.quiz) view('tutor');
+    else if (state?.lesson) {
+      if (button.dataset.task === 'lessons') view('tutor');
+      else void send('ready');
+    }
     else void send(button.dataset.task === 'lessons' ? 'learn rag' : 'quiz rag');
   }
   if (button.id === 'show-lesson' && state?.lesson) { append('*Your current lesson*\n\n' + state.lesson.text); $('#messages').scrollIntoView({ block: 'center' }); }
