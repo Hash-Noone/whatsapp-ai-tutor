@@ -1,6 +1,16 @@
 # AI Tutor
 
-A WhatsApp AI engineering tutor with cited Q&A, mini lessons followed by quizzes, and a straight-to-quiz mode. The web simulator and Meta webhook use the same tutor engine.
+A WhatsApp AI engineering tutor and companion learning website with cited Q&A, mini lessons followed by quizzes, and a straight-to-quiz mode. Both channels use the same tutor engine.
+
+## Companion website
+
+The homepage is a responsive learning dashboard: XP and rank across 15 levels, streaks, rotating daily challenges, all ten course topics, and a learning studio with cited answers and clickable quiz choices. It works immediately without WhatsApp. Browser learning uses a private, HTTP-only cookie that survives reloads and new tabs; browser storage is optional and used only for the current tab’s recent conversation.
+
+To continue an existing WhatsApp profile, send **website** to the WhatsApp tutor, choose **Connect WhatsApp** on the site, and enter the private one-time code. Codes expire in ten minutes and cannot be reused. This proves access to the WhatsApp conversation without exposing phone numbers or accepting a typed phone number as authentication. After connecting, both channels share XP, rank, streak, daily goals, and the current lesson/quiz. The browser’s earlier profile is not merged. Connect while you have WhatsApp access; the browser then stays connected when WhatsApp is unavailable. Do not connect a shared browser: its cookie grants access to your learning profile. Clear site cookies to disconnect that browser.
+
+Pairing requires both channels to use **the same server instance and private data volume**. Deploy this branch’s server to the WhatsApp webhook host as well as serving the website; a separate preview cannot connect to a different server’s codes or progress. Web sessions are persisted in `~/.whatsapp-ai-tutor/data/web-sessions.json`; override with `TUTOR_WEB_SESSIONS_PATH` on a private persistent volume. Only credential hashes are stored. Keep it alongside the progress file, outside the checkout. Active lessons and quizzes remain in memory and expire on server restart/eviction; XP and browser identity persist. The webpage supports installing to a home screen but needs a network connection (no offline service worker).
+
+Web endpoints have per-client and global request budgets. Keep previews behind sign-in; production internet exposure still requires edge-level abuse controls and a durable database/queue for multi-instance operation.
 
 ## Run the simulator
 
@@ -14,7 +24,7 @@ npm run ingest
 npm start
 ```
 
-Open [http://localhost:3000](http://localhost:3000). Try **What is RAG?**, **learn rag** (then **ready**), or **quiz agents** (then answer **A**, **B**, **C**, or **D**). Send **topics**, **score**, **menu**, or **reset** at any time.
+Open [http://localhost:3000](http://localhost:3000) and choose a lesson or quiz. In the learning studio, ask **What is RAG?**, send **learn rag** (then **ready**), or **quiz agents** (then click an answer or type **A**, **B**, **C**, or **D**). Send **topics**, **score**, **menu**, or **reset** at any time.
 
 ## XP, daily tasks, and streaks
 

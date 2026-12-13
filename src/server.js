@@ -6,15 +6,17 @@ import { gemini } from './gemini.js';
 import { createProgress } from './progress.js';
 import { createRetriever, loadIndex } from './retrieval.js';
 import { createTutor } from './tutor.js';
+import { createWebSessions } from './web-sessions.js';
 
 const ai = gemini(process.env.GEMINI_API_KEY, process.env.GEMINI_MODEL || undefined);
 const progress = createProgress({
   path: process.env.TUTOR_PROGRESS_PATH || join(homedir(), '.whatsapp-ai-tutor', 'data', 'progress.json'),
   timeZone: process.env.TUTOR_TIME_ZONE || undefined,
 });
-const tutor = createTutor({ ai, progress, retrieve: createRetriever(loadIndex(), ai) });
+const webSessions = createWebSessions({ path: process.env.TUTOR_WEB_SESSIONS_PATH || join(homedir(), '.whatsapp-ai-tutor', 'data', 'web-sessions.json') });
+const tutor = createTutor({ ai, progress, webSessions, retrieve: createRetriever(loadIndex(), ai) });
 const app = createApp({
-  tutor,
+  tutor, webSessions,
   whatsapp: {
     verifyToken: process.env.WHATSAPP_VERIFY_TOKEN,
     secret: process.env.WHATSAPP_APP_SECRET,

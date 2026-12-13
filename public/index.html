@@ -1,45 +1,15 @@
 <!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#075e54">
-  <title>AI Tutor</title>
-  <link rel="manifest" href="./manifest.webmanifest" crossorigin="use-credentials">
-  <link rel="icon" href="./icon-192.png" type="image/png">
-  <link rel="stylesheet" href="./styles.css">
-  <script src="./simulator.js" defer></script>
-</head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#1d2530"><meta name="description" content="Learn AI engineering on the web or WhatsApp. Lessons, quizzes, and answers grounded in trusted courses."><title>AI Tutor · Your learning space</title><link rel="manifest" href="./manifest.webmanifest" crossorigin="use-credentials"><link rel="icon" href="./icon-192.png"><link rel="stylesheet" href="./styles.css"><script src="./website.js" type="module"></script></head>
 <body>
-  <main class="chat" aria-label="AI Tutor simulator">
-    <header class="header">
-      <img src="./icon-192.png" alt="" width="46" height="46">
-      <div><h1>AI Tutor</h1><p>AI engineering · WhatsApp simulator</p></div>
-    </header>
-    <section id="messages" class="messages" role="log" aria-label="Conversation" tabindex="0">
-      <div class="date">PRACTICE CHAT</div>
-      <article class="bubble">
-        <strong>Ready to level up your AI engineering skills?</strong><br>
-        Ask a question for a sourced answer, read a mini lesson and take the quiz, or go straight to a test.
-      </article>
-    </section>
-    <footer>
-      <nav class="actions" aria-label="Suggested messages">
-        <button type="button" data-message="What is RAG?">Ask about RAG</button>
-        <button type="button" data-message="learn rag">Learn RAG</button>
-        <button type="button" data-message="quiz agents">Quiz me on agents</button>
-        <button type="button" data-message="topics">Topics</button>
-        <button type="button" data-message="score">Score</button>
-        <button type="button" data-message="level">Level</button>
-        <button type="button" data-message="daily">Daily tasks</button>
-      </nav>
-      <form id="composer">
-        <label class="sr-only" for="message">Message</label>
-        <input id="message" autocomplete="off" maxlength="4096" placeholder="Type a message" required>
-        <button id="send" type="submit">Send</button>
-      </form>
-      <p id="status" class="sr-only" role="status"></p>
-    </footer>
-  </main>
-</body>
-</html>
+<aside class="sidebar"><a class="brand" href="./"><span class="brand-mark">ai<span>✦</span></span><span>AI Tutor<small>A LITTLE EVERY DAY.</small></span></a><p class="nav-label">YOUR WORKSPACE</p><nav class="main-nav" aria-label="Main navigation"><button class="nav-button active" data-view="overview"><span>▦</span>Overview</button><button class="nav-button" data-view="path"><span>⌁</span>Learning path</button><button class="nav-button" data-view="tutor"><span>✧</span>Ask your tutor</button></nav><div class="sidebar-note"><span>✳</span><h3>Small steps.<br>Big possibilities.</h3><p>One lesson today is one step closer to building something great.</p></div><button class="connect-sidebar" data-connect>↗ &nbsp; Continue from WhatsApp<small>Same learner. Any screen.</small></button><div class="sidebar-footer"><span class="avatar">Y</span><div>Your learning space<small id="sidebar-rank">Novice · Level 1</small></div></div></aside>
+<div class="app-shell"><header class="topbar"><div class="breadcrumb">Workspace <span>/</span> <strong id="page-label">Overview</strong></div><div class="topbar-actions"><span class="streak-pill">ϟ <b id="header-streak">0</b> day streak</span><button class="link-button" data-connect id="connection-button">Connect WhatsApp ↗</button></div></header><main><div id="connection-error" class="notice" role="status" hidden></div>
+<section id="overview-view" class="view"><div class="page-heading"><div><p class="eyebrow">YOUR NEXT CHAPTER STARTS HERE</p><h1>A little curiosity.<br>A lot of possibility<span class="accent-dot">.</span></h1><p class="muted">Build your AI engineering skills, one good question at a time.</p></div><span id="today-label" class="date-label"></span></div><div class="dashboard-grid"><div class="main-column">
+<section class="hero-card"><div class="hero-copy"><span class="overline">KEEP THE MOMENTUM</span><h2 id="hero-title">Big ideas start<br>with small lessons.</h2><p id="hero-description">Explore retrieval-augmented generation.<br>Learn the concept. Put it into practice.</p><button class="button dark" id="continue-button">Start learning ↗</button><span class="hero-footnote" id="hero-footnote">A short lesson. A 3-question challenge.</span></div><div class="hero-art" aria-hidden="true"><div class="orbit"></div><div class="orbit second"></div><div class="code one">&lt;/&gt;</div><div class="code two">✦</div><div class="robot"><div class="antenna"></div><div class="robot-head"><i></i><i></i><span></span></div><div class="robot-body">AI</div></div><div class="art-caption">HELLO, FUTURE BUILDER.</div></div></section>
+<div class="stats-grid"><article class="stat-card"><span class="stat-icon lavender">✦</span><div><span class="stat-label">TOTAL EXPERIENCE</span><strong><span id="stat-xp">0</span> <small>XP</small></strong></div></article><article class="stat-card"><span class="stat-icon peach">ϟ</span><div><span class="stat-label">DAILY STREAK</span><strong><span id="stat-streak">0</span> <small>days</small></strong></div></article><article class="stat-card"><span class="stat-icon mint">✓</span><div><span class="stat-label">QUIZZES THIS SESSION</span><strong id="stat-quizzes">0</strong></div></article></div>
+<div class="section-heading"><div><p class="eyebrow">FOLLOW YOUR CURIOSITY</p><h2>What will you build next?</h2></div><button class="text-button" data-view="path">All topics ↗</button></div><div class="topic-grid" id="featured-topics"></div><section class="ask-strip"><span aria-hidden="true">✧</span><div><h3>Stuck on a concept? Let’s unpack it.</h3><p>Ask anything about AI engineering. Get answers with sources.</p></div><button class="circle-button" data-view="tutor" aria-label="Ask your tutor">↗</button></section>
+</div><aside class="right-column"><section class="rank-card"><div class="card-topline"><span class="eyebrow">YOUR LEARNING JOURNEY</span><span>↗</span></div><div class="rank-emblem" aria-hidden="true"><span>✦</span></div><p class="rank-level" id="rank-level">LEVEL 1 OF 15</p><h2 id="rank-name">Novice</h2><p class="muted" id="rank-caption">Every expert was once a beginner.</p><div class="progress-caption"><span id="level-progress-label">0 / 50 XP</span><span id="level-percent">0%</span></div><progress id="level-progress" max="50" value="0" aria-label="Progress to next level"></progress><p class="next-rank" id="next-rank">50 XP to Amateur</p><button class="text-button" data-view="path">See your journey →</button></section><section class="daily-card"><div class="section-heading compact"><h2>Daily challenges</h2><span class="tiny-label">TODAY</span></div><p class="muted">A little effort. A little extra XP.</p><div id="daily-tasks"></div><p class="daily-reset" id="daily-reset">Resets at midnight · Africa/Lagos</p></section><div class="source-note"><span>↗</span><p>Real knowledge. Trusted sources.<small>Lessons grounded in curated open-source AI courses.</small></p></div></aside></div></section>
+<section id="path-view" class="view" hidden><div class="page-heading"><div><p class="eyebrow">CURIOSITY IS YOUR COMPASS</p><h1>Your learning path<span class="accent-dot">.</span></h1><p class="muted">No locked doors. Pick a topic and learn at your own pace.</p></div></div><div class="path-topics" id="all-topics"></div><section class="journey-section"><p class="eyebrow">FROM FIRST QUESTION TO BLACK DIAMOND</p><h2>15 levels. One step at a time.</h2><p class="muted">Earn XP by asking questions, completing lessons, and taking quizzes.</p><div class="level-grid" id="all-levels"></div></section></section>
+<section id="tutor-view" class="view" hidden><div class="page-heading"><div><p class="eyebrow">THINK OUT LOUD</p><h1>Your AI learning studio<span class="accent-dot">.</span></h1><p class="muted">Good questions lead to great understanding.</p></div></div><div class="studio-grid"><section class="conversation-card"><header class="conversation-header"><span class="tutor-avatar">✦</span><div><h2>AI Tutor</h2><p id="tutor-status">Here for your next “aha” moment.</p></div><button class="text-button" id="refresh-session">Refresh</button></header><div id="messages" role="log" aria-label="Conversation" tabindex="0"><div class="welcome-message"><span>✧</span><h2>Hey, curious mind.</h2><p>Ask a question, explore a lesson, or challenge yourself.<br>We’ll take it one concept at a time.</p><div class="prompt-grid"><button data-message="What is RAG?">What is RAG? ↗</button><button data-message="learn chatbots">Build a smarter chatbot ↗</button><button data-message="quiz agents">Test my agent knowledge ↗</button><button data-message="How do I evaluate an LLM?">How do I evaluate an LLM? ↗</button></div></div></div><form id="composer"><label for="message" class="sr-only">Ask your tutor</label><textarea id="message" rows="1" maxlength="4096" placeholder="What are you curious about?" required></textarea><button type="submit" class="send-button" id="send" aria-label="Send message">↑</button></form><p class="composer-note">Grounded in course material. Follow the citations to explore further.</p><p id="request-status" class="sr-only" role="status"></p></section><aside class="studio-sidebar"><section class="activity-card" id="active-activity"></section><section class="studio-tips"><p class="eyebrow">MAKE IT YOUR OWN</p><h3>Learn your way.</h3><p>Read a mini lesson for context, or jump straight into a three-question quiz.</p><label for="studio-topic">Choose a topic</label><select id="studio-topic"></select><button class="button dark" id="studio-learn">Start a lesson ↗</button><button class="button outline" id="studio-quiz">Jump into a quiz →</button></section></aside></div></section>
+<footer class="page-footer"><span>AI Tutor · A little better, every day.</span><a href="https://app.devin.ai/sessions/a49c45833d824769a9162a4715359fc0" target="_blank" rel="noopener noreferrer">Request changes ↗</a></footer></main></div>
+<dialog id="connect-dialog" aria-labelledby="connect-title"><button class="dialog-close" id="close-connect" aria-label="Close">×</button><span class="dialog-symbol">⌁</span><p class="eyebrow">PICK UP WHERE YOU LEFT OFF</p><h2 id="connect-title">One journey.<br>Two ways to learn.</h2><p>Your WhatsApp XP, streak, and current lesson or quiz can come with you.</p><ol class="connect-steps"><li>Send <strong>website</strong> to your WhatsApp tutor.</li><li>Enter the private code it sends you below.</li></ol><form id="connect-form"><label for="connect-code">Your one-time code</label><input id="connect-code" maxlength="14" placeholder="e.g. A1B2C3D4E5" autocomplete="off" spellcheck="false" required><p class="form-help">Codes expire after 10 minutes. Never share yours.</p><p class="form-help">Connecting switches to your WhatsApp profile. Existing browser XP stays separate.</p><button class="button dark" id="connect-submit" type="submit">Connect my learning →</button><p id="connect-status" role="status"></p></form><p class="dialog-note">No WhatsApp access right now? Start learning here immediately and connect later.</p></dialog>
+</body></html>
