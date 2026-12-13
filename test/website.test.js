@@ -13,6 +13,9 @@ async function openWebsite(initial = {}, response = {}) {
     return {
       key, dataset: {}, listeners: {}, children: [], value: '', scrollTop: 0, scrollHeight: 900,
       nextElementSibling: {}, classList: { toggle() {} },
+      set innerHTML(value) { this.html = value; this.children = []; },
+      get innerHTML() { return this.html; },
+      querySelector(selector) { return this.children.find((child) => child.className?.split(' ').includes(selector.slice(1))); },
       addEventListener(event, callback) { this.listeners[event] = callback; },
       setAttribute() {}, removeAttribute() {}, replaceWith() {}, remove() {},
       append(...children) { this.children.push(...children); },
@@ -82,4 +85,13 @@ test('keyboard-started lessons expose their introduction and focus a readable re
   assert(page.node('#messages').scrollTop < page.node('#messages').scrollHeight, 'lesson should not open at the conversation bottom');
   assert.equal(page.calls.at(-1).target, page.node('#messages'));
   assert.equal(page.calls.at(-1).block, 'start');
+});
+
+test('a follow-up question during a quiz focuses its answer instead of the unchanged quiz', async () => {
+  const quiz = { topic: 'rag', at: 1, total: 3, question: 'What is retrieval?', options: ['Search', 'Guessing'] };
+  const page = await openWebsite({ quiz }, { quiz, replies: ['RAG retrieves relevant context.'] });
+  page.click('#continue-button');
+  await page.send('What does RAG mean?');
+  assert.equal(page.focused().className, 'bubble ');
+  assert.equal(page.calls.at(-1).target, page.node('#messages'));
 });

@@ -170,6 +170,7 @@ async function send(message) {
     const data = await api('message', { message });
     pending.remove();
     const replies = data.replies.map((reply) => append(reply));
+    const showQuiz = data.quiz && (answeringQuiz || /^(?:quiz(?:\s|$)|ready$)/i.test(message.trim()) || JSON.stringify(data.quiz) !== JSON.stringify(state?.quiz));
     render(data);
     if (data.quiz && answeringQuiz && replies.length > 1) {
       const feedback = document.createElement('p');
@@ -184,7 +185,7 @@ async function send(message) {
     // Let layout settle before moving focus; scroll anchoring must not pull the
     // question above the viewport as the conversation and card change height.
     await new Promise(requestAnimationFrame);
-    if (data.quiz) focusActivity();
+    if (showQuiz) focusActivity();
     else focusReply(replies[0]);
   } catch (error) {
     pending.remove();
