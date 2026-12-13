@@ -10,7 +10,11 @@ To continue an existing WhatsApp profile, send **website** to the WhatsApp tutor
 
 Pairing requires both channels to use **the same server instance and private data volume**. Deploy this branch’s server to the WhatsApp webhook host as well as serving the website; a separate preview cannot connect to a different server’s codes or progress. Web sessions are persisted in `~/.whatsapp-ai-tutor/data/web-sessions.json`; override with `TUTOR_WEB_SESSIONS_PATH` on a private persistent volume. Only credential hashes are stored. Keep it alongside the progress file, outside the checkout. Active lessons and quizzes remain in memory and expire on server restart/eviction; XP and browser identity persist. The webpage supports installing to a home screen but needs a network connection (no offline service worker).
 
-Web endpoints require HTTPS outside localhost and set Secure cookies (HTTP is supported only for loopback development). Your TLS reverse proxy must overwrite `X-Forwarded-Proto` and prevent direct access to its upstream. Web endpoints have per-client and global request budgets. The file-backed browser store is capped at 10,000 identities: at capacity new browsers receive 503 without disk writes, while existing credentials keep working. Keep previews behind sign-in; production internet exposure still requires edge-level abuse controls and a durable database/queue with session retention for multi-instance operation.
+WhatsApp sends up to three new pairing codes per learner per minute; only the newest unused code works. The website allows up to five redemption attempts per client IP per minute and 100 across the server. Browser writes require the exact same origin. Session cookies are HttpOnly, SameSite=Lax, and Secure on HTTPS, and rotate when a browser pairs.
+
+Web endpoints require HTTPS outside loopback development. If a reverse proxy terminates HTTPS, set `TUTOR_TRUST_PROXY` to the trusted proxy IPs/CIDRs (comma-separated). The proxy must preserve the public `Host`, overwrite `X-Forwarded-Proto`, sanitize `X-Forwarded-For`, and prevent direct access to its upstream.
+
+The file-backed browser store is capped at 10,000 identities: at capacity new browsers receive 503 without disk writes, while existing credentials keep working. Keep previews behind sign-in; production internet exposure still requires edge-level abuse controls and a durable database/queue with session retention for multi-instance operation.
 
 ## Run the simulator
 

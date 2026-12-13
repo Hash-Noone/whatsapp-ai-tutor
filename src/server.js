@@ -16,7 +16,7 @@ const progress = createProgress({
 const webSessions = createWebSessions({ path: process.env.TUTOR_WEB_SESSIONS_PATH || join(homedir(), '.whatsapp-ai-tutor', 'data', 'web-sessions.json') });
 const tutor = createTutor({ ai, progress, webSessions, retrieve: createRetriever(loadIndex(), ai) });
 const app = createApp({
-  tutor, webSessions,
+  tutor, webSessions, trustProxy: process.env.TUTOR_TRUST_PROXY || false,
   whatsapp: {
     verifyToken: process.env.WHATSAPP_VERIFY_TOKEN,
     secret: process.env.WHATSAPP_APP_SECRET,

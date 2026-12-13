@@ -49,6 +49,29 @@ test('a failed final quiz XP save can be retried without skipping or double-coun
   assert.match((await reply('student', 'profile'))[0], /60 total XP/);
 });
 
+test('a failed lesson XP save leaves the active lesson eligible for credit on retry', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'ai-tutor-test-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, 'progress.json');
+  const progress = createProgress({ path, now: () => new Date('2025-01-07T12:00:00Z') });
+  const sources = ['Retrieval', 'Generation', 'Evaluation'].map((title) => ({
+    title, text: title + ' helps language models work with evidence from a trusted corpus.',
+    repo: 'test/source', url: 'https://github.com/test/source',
+  }));
+  const { reply, state } = createTutor({ progress, retrieve: async () => sources });
+  const id = 'whatsapp:12345';
+  await reply(id, 'learn rag');
+  mkdirSync(path + '.tmp');
+  await assert.rejects(reply(id, 'ready'), { code: 'EISDIR' });
+  assert.equal(state(id).lesson.topic, 'rag');
+  assert.equal(state(id).profile.xp, 0);
+  rmSync(path + '.tmp', { recursive: true });
+  await reply(id, 'ready');
+  assert.equal(state(id).quiz.at, 0);
+  assert.ok(state(id).profile.xp >= 12);
+  assert.equal(createProgress({ path }).snapshot(id).xp, state(id).profile.xp);
+});
+
 test('daily tasks rotate at Lagos midnight and streaks persist, continue once, and break after a missed day', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'ai-tutor-test-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

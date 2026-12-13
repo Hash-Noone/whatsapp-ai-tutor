@@ -12,7 +12,12 @@ export function createWebSessions({ path, now = Date.now, maxSessions = 10_000 }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
   }
   const sessions = new Map(Object.entries(saved));
+  const revoked = new Map();
   const codes = new Map();
+  const issuance = new Map();
+  function newToken() {
+    return randomBytes(32).toString('hex');
+  }
   function persist() {
     if (!path) return;
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
@@ -21,34 +26,57 @@ export function createWebSessions({ path, now = Date.now, maxSessions = 10_000 }
   }
   return {
     open(token) {
-      if (/^[a-f0-9]{64}$/.test(token ?? '') && sessions.has(hash(token))) {
-        return { token, ...sessions.get(hash(token)) };
+      if (/^[a-f0-9]{64}$/.test(token ?? '')) {
+        const key = hash(token);
+        const session = sessions.get(key);
+        if (session) return { token, ...session };
+        if (revoked.get(key) > now()) return null;
+        revoked.delete(key);
       }
       if (sessions.size >= maxSessions) {
         throw Object.assign(new Error('Browser session capacity reached. Please try again later.'), { status: 503 });
       }
-      token = randomBytes(32).toString('hex');
+      token = newToken();
       const session = { id: 'web:' + randomBytes(16).toString('hex'), linked: false };
       sessions.set(hash(token), session);
       try { persist(); } catch (error) { sessions.delete(hash(token)); throw error; }
       return { token, ...session };
     },
     issue(id) {
-      for (const [key, value] of codes) if (value.id === id || value.expires <= now()) codes.delete(key);
+      const time = now();
+      for (const [learner, window] of issuance) if (window.until <= time) issuance.delete(learner);
+      const window = issuance.get(id) ?? { count: 0, until: time + 60_000 };
+      if (window.count >= 3) return null;
+      window.count++;
+      issuance.set(id, window);
+      for (const [key, value] of codes) if (value.id === id || value.expires <= time) codes.delete(key);
       const code = randomBytes(5).toString('hex').toUpperCase();
-      codes.set(hash(code), { id, expires: now() + 10 * 60_000 });
+      codes.set(hash(code), { id, expires: time + 10 * 60_000 });
       return code;
     },
     link(token, code) {
       const key = hash(String(code).replace(/[\s-]/g, '').toUpperCase());
       const pending = codes.get(key);
-      if (!pending || pending.expires <= now()) return false;
-      const previous = sessions.get(hash(token));
+      const time = now();
+      if (!pending || pending.expires <= time) return false;
+      if (!/^[a-f0-9]{64}$/.test(token ?? '')) return false;
+      const oldKey = hash(token);
+      const previous = sessions.get(oldKey);
       if (!previous) return false;
-      sessions.set(hash(token), { id: pending.id, linked: true });
-      try { persist(); } catch (error) { sessions.set(hash(token), previous); throw error; }
+      const linked = { token: newToken(), id: pending.id, linked: true };
+      const newKey = hash(linked.token);
+      sessions.delete(oldKey);
+      sessions.set(newKey, { id: linked.id, linked: true });
+      try { persist(); } catch (error) {
+        sessions.delete(newKey);
+        sessions.set(oldKey, previous);
+        throw error;
+      }
       codes.delete(key);
-      return true;
+      for (const [key, expires] of revoked) if (expires <= time) revoked.delete(key);
+      if (revoked.size >= 1000) revoked.delete(revoked.keys().next().value);
+      revoked.set(oldKey, time + 5 * 60_000);
+      return linked;
     },
   };
 }

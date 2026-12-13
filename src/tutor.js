@@ -165,8 +165,10 @@ export function createTutor({ retrieve, ai, maxSessions = 2000, progress = creat
 
     const command = text.trim().toLowerCase();
     if (command === 'website' && id.startsWith('whatsapp:') && webSessions) {
+      const code = webSessions.issue(id);
+      if (!code) return ['Too many website codes. Use your most recent code or try again in a minute.'];
       return ['Continue on the companion website. Choose “Connect WhatsApp” and enter this private one-time code: ' +
-        webSessions.issue(id) + '\n\nExpires in 10 minutes. Do not share it: it gives access to your learning profile.'];
+        code + '\n\nExpires in 10 minutes. Do not share it: it gives access to your learning profile.'];
     }
     if (['menu', 'help', 'hi', 'hello', 'start'].includes(command)) return [menu];
     if (command === 'topics') return ['*Course topics*\n\n' + Object.entries(topics)
@@ -186,8 +188,8 @@ export function createTutor({ retrieve, ai, maxSessions = 2000, progress = creat
     if (session.lesson && ['ready', 'quiz'].includes(command)) {
       const { topic, sources } = session.lesson;
       if (!session.lesson.completed) {
-        session.lesson.completed = true;
         award('lesson');
+        session.lesson.completed = true;
       }
       return [await startQuiz(session, topic, sources)];
     }

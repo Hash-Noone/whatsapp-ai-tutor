@@ -6,9 +6,10 @@ import { createWebSessions } from './web-sessions.js';
 
 const publicDir = fileURLToPath(new URL('../public', import.meta.url));
 
-export function createApp({ tutor, whatsapp = {}, fetcher = fetch, webSessions = createWebSessions() }) {
+export function createApp({ tutor, whatsapp = {}, fetcher = fetch, webSessions = createWebSessions(), trustProxy = false }) {
   const app = express();
   app.disable('x-powered-by');
+  app.set('trust proxy', trustProxy);
   app.use((_req, res, next) => {
     res.set('X-Content-Type-Options', 'nosniff');
     res.set('Referrer-Policy', 'no-referrer');
@@ -24,46 +25,72 @@ export function createApp({ tutor, whatsapp = {}, fetcher = fetch, webSessions =
     budgets.set(key, entry);
     return ++entry.count <= limit;
   }
-  app.use('/api/web', express.json({ limit: '16kb' }), (req, res, next) => {
+  app.use('/api/web', (req, res, next) => {
     res.set('Cache-Control', 'no-store');
-    const local = ['localhost', '127.0.0.1', '[::1]'].includes(req.hostname);
-    const secure = req.secure || req.get('x-forwarded-proto') === 'https';
-    if (!local && !secure) return res.status(426).json({ error: 'Open the website over HTTPS to protect your learning profile.' });
-    if (req.method !== 'GET' && req.get('origin')) {
-      let origin;
-      try { origin = new URL(req.get('origin')).host; } catch {}
-      if (origin !== req.get('host')) return res.sendStatus(403);
+    let target;
+    try { target = new URL(req.protocol + '://' + req.get('host')); } catch {}
+    const local = ['localhost', '127.0.0.1', '[::1]'].includes(target?.hostname);
+    if (!local && !req.secure) return res.status(426).json({ error: 'Open the website over HTTPS to protect your learning profile.' });
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      if (!target || req.get('origin') !== target.origin) {
+        return res.status(403).json({ error: 'Open the companion website to make this request.' });
+      }
     }
     if (!budget('ip:' + req.ip, 90)) return res.status(429).json({ error: 'A little breather! Please try again in a minute.' });
-    const token = req.get('cookie')?.split(';').map((part) => part.trim()).find((part) => part.startsWith('tutor_session='))?.slice(14);
-    try { req.learner = webSessions.open(token); }
-    catch (error) {
-      if (error.status === 503) return res.status(503).json({ error: 'Browser session capacity reached. Existing browsers can continue; please try again later.' });
-      throw error;
-    }
-    res.cookie('tutor_session', req.learner.token, { httpOnly: true, sameSite: 'lax', secure: secure || !local, maxAge: 365 * 24 * 60 * 60_000, path: '/' });
+    req.webToken = req.get('cookie')?.split(';').map((part) => part.trim()).find((part) => part.startsWith('tutor_session='))?.slice(14);
     next();
   });
+  const json = express.json({ limit: '16kb' });
+  function setSessionCookie(req, res, token) {
+    res.cookie('tutor_session', token, { httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: 365 * 24 * 60 * 60_000, path: '/' });
+  }
+  function openSession(req, res) {
+    let learner;
+    try { learner = webSessions.open(req.webToken); }
+    catch (error) {
+      if (error.status !== 503) throw error;
+      res.status(503).json({ error: 'Browser session capacity reached. Existing browsers can continue; please try again later.' });
+      return null;
+    }
+    if (!learner) {
+      res.status(401).json({ error: 'Your browser session just changed. Refresh and try again.' });
+      return null;
+    }
+    if (learner.token !== req.webToken) setSessionCookie(req, res, learner.token);
+    return learner;
+  }
   const state = (learner) => ({ ...tutor.state(learner.id), linked: learner.linked });
-  app.get('/api/web/session', (req, res) => res.json(state(req.learner)));
-  app.post('/api/web/message', async (req, res) => {
+  app.get('/api/web/session', (req, res) => {
+    const learner = openSession(req, res);
+    if (learner) res.json(state(learner));
+  });
+  app.post('/api/web/message', json, async (req, res) => {
     const message = req.body?.message;
     if (typeof message !== 'string' || !message.trim() || message.length > 4096) return res.status(400).json({ error: 'Enter a message up to 4096 characters.' });
-    if (!budget('learner:' + req.learner.id, 20) || !budget('ai:global', 100)) return res.status(429).json({ error: 'You’re moving fast! Try again in a minute.' });
+    const learner = openSession(req, res);
+    if (!learner) return;
+    if (!budget('learner:' + learner.id, 20) || !budget('ai:global', 100)) return res.status(429).json({ error: 'You’re moving fast! Try again in a minute.' });
     let replies;
-    try { replies = await tutor.reply(req.learner.id, message, { expectedRevision: req.body.expectedRevision ?? null }); }
+    try { replies = await tutor.reply(learner.id, message, { expectedRevision: req.body.expectedRevision ?? null }); }
     catch (error) {
-      if (error.status === 409) return res.status(409).json({ error: error.message, ...state(req.learner) });
+      if (error.status === 409) return res.status(409).json({ error: error.message, ...state(learner) });
       throw error;
     }
-    res.json({ replies, ...state(req.learner) });
+    res.json({ replies, ...state(learner) });
   });
-  app.post('/api/web/link', (req, res) => {
-    if (!budget('link:' + req.ip, 5)) return res.status(429).json({ error: 'Too many codes. Try again in a minute.' });
-    if (typeof req.body?.code !== 'string' || req.body.code.length > 32 || !webSessions.link(req.learner.token, req.body.code)) {
+  app.post('/api/web/link', (req, res, next) => {
+    if (!budget('link:' + req.ip, 5) || !budget('link:global', 100)) {
+      return res.status(429).json({ error: 'Too many codes. Try again in a minute.' });
+    }
+    next();
+  }, json, (req, res) => {
+    const code = req.body?.code;
+    const learner = typeof code === 'string' && code.length <= 32 && webSessions.link(req.webToken, code);
+    if (!learner) {
       return res.status(400).json({ error: 'That code is invalid or expired. Send website to your WhatsApp tutor for a new one.' });
     }
-    res.json(state(webSessions.open(req.learner.token)));
+    setSessionCookie(req, res, learner.token);
+    res.json(state(learner));
   });
   mountWhatsApp(app, { raw: express.raw({ type: 'application/json', limit: '256kb' }), tutor, config: whatsapp, fetcher });
   app.post('/api/simulate', express.json({ limit: '16kb' }), async (req, res) => {
