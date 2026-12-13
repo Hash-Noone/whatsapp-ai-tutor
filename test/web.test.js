@@ -76,7 +76,14 @@ test('one-time WhatsApp pairing continues the exact quiz, XP, and subsequent Wha
 test('browser learners can finish a chatbot lesson quiz, skip to testing, and switch topics', async (t) => {
   const { browser } = await setup(t);
   const learner = await browser();
-  const send = async (message) => (await learner.post('message', { message })).json();
+  let revision = learner.state.revision;
+  const send = async (message) => {
+    const response = await learner.post('message', { message, expectedRevision: revision });
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    revision = data.revision;
+    return data;
+  };
   assert.equal(Object.keys(learner.state.topics).length, 10);
   assert.equal(learner.state.topics.chatbots, 'Chatbots');
   const taught = await send('learn chatbots');

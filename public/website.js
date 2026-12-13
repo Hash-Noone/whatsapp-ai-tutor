@@ -15,6 +15,12 @@ const catalog = {
 let state;
 let busy = false;
 let currentView = 'overview';
+const topicDraftKey = 'ai-tutor.web-topic-draft';
+let topicDraft;
+try {
+  const saved = sessionStorage.getItem(topicDraftKey);
+  if (Object.hasOwn(catalog, saved)) topicDraft = saved;
+} catch {}
 let transcript = [];
 try { transcript = JSON.parse(sessionStorage.getItem('ai-tutor.web-chat') || '[]'); if (!Array.isArray(transcript)) transcript = []; } catch { transcript = []; }
 function saveChat() { try { sessionStorage.setItem('ai-tutor.web-chat', JSON.stringify(transcript.slice(-40))); } catch {} }
@@ -39,6 +45,7 @@ function topicCard(slug, index) {
 $('#featured-topics').innerHTML = ['rag', 'agents', 'chatbots'].map(topicCard).join('');
 $('#all-topics').innerHTML = Object.keys(catalog).map(topicCard).join('');
 $('#studio-topic').innerHTML = Object.entries(catalog).map(([slug, [title]]) => `<option value="${slug}">${title}</option>`).join('');
+if (topicDraft) $('#studio-topic').value = topicDraft;
 $('#today-label').textContent = new Intl.DateTimeFormat('en', { weekday: 'long', month: 'short', day: 'numeric' }).format(new Date());
 
 function render(data) {
@@ -72,7 +79,7 @@ function render(data) {
     $('#hero-description').textContent = `${catalog[topic]?.[0] ?? topic} · ${quiz ? `Question ${quiz.at + 1} of ${quiz.total}` : 'Your lesson is ready to continue.'}`;
     $('#continue-button').textContent = 'Continue learning ↗';
     $('#hero-footnote').textContent = 'Right where you left off.';
-    if (topic !== previousTopic) $('#studio-topic').value = topic;
+    if (!topicDraft && topic !== previousTopic) $('#studio-topic').value = topic;
   } else {
     $('#hero-title').innerHTML = 'Big ideas start<br>with small lessons.';
     $('#hero-description').innerHTML = 'Explore retrieval-augmented generation.<br>Learn the concept. Put it into practice.';
@@ -152,14 +159,22 @@ async function send(message) {
     const data = await api('message', { message, expectedRevision: state?.revision ?? null });
     pending.remove();
     const replies = data.replies.map((reply) => append(reply));
+    const topic = data.quiz?.topic ?? data.lesson?.topic;
+    if (topic && command === (data.quiz ? 'quiz ' : 'learn ') + topic) {
+      topicDraft = undefined;
+      try { sessionStorage.removeItem(topicDraftKey); } catch {}
+      $('#studio-topic').value = topic;
+    }
     render(data);
-    revealMessage(replies[0]);
-    if (previousQuiz && /^[a-d]$/.test(command)) {
+    const answered = previousQuiz && /^[a-d]$/.test(command);
+    revealMessage(answered && !data.quiz ? replies.at(-1) : replies[0]);
+    if (answered) {
       if (data.quiz) {
         const feedback = document.createElement('p');
         feedback.className = 'question';
         feedback.textContent = data.replies[0].split('\n')[0].replaceAll('*', '');
         $('#active-activity .eyebrow').after(feedback);
+        showActivity();
       } else if (currentView === 'tutor') {
         $('#messages').scrollIntoView({ block: 'start', behavior: 'instant' });
       }
@@ -215,6 +230,10 @@ $('#continue-button').addEventListener('click', () => {
 });
 $('#studio-learn').addEventListener('click', () => void send('learn ' + $('#studio-topic').value));
 $('#studio-quiz').addEventListener('click', () => void send('quiz ' + $('#studio-topic').value));
+$('#studio-topic').addEventListener('change', (event) => {
+  topicDraft = event.target.value;
+  try { sessionStorage.setItem(topicDraftKey, topicDraft); } catch {}
+});
 $('#refresh-session').addEventListener('click', () => void refresh());
 $('#composer').addEventListener('submit', (event) => {
   event.preventDefault();
