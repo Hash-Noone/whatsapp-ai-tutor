@@ -1,26 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../src/app.js';
 import { createTutor } from '../src/tutor.js';
 import { createWebSessions } from '../src/web-sessions.js';
-import { createProgress } from '../src/progress.js';
+import { createProgress, levels } from '../src/progress.js';
 
 const sources = Array.from({ length: 4 }, (_, i) => ({ topic: 'rag', title: 'Retrieval ' + i,
   text: ['Retrieval', 'Documents', 'Embeddings', 'Generation'][i] + ' connects a language model to relevant knowledge from a trusted collection of documents. Use the resulting context to ground the response.',
   repo: 'example/course', url: 'https://github.com/example/course/blob/main/lesson.md' }));
 
-async function setup(t) {
-  const webSessions = createWebSessions();
-  const tutor = createTutor({ retrieve: async () => sources, webSessions });
+async function setup(t, { progress, sessionPath } = {}) {
+  const webSessions = createWebSessions({ path: sessionPath });
+  const tutor = createTutor({ retrieve: async () => sources, webSessions, progress });
   const server = createApp({ tutor, webSessions }).listen(0, '127.0.0.1');
   await once(server, 'listening'); t.after(() => server.close());
   const base = 'http://127.0.0.1:' + server.address().port;
-  async function browser() {
-    const response = await fetch(base + '/api/web/session');
+  async function browser(existingCookie) {
+    const response = await fetch(base + '/api/web/session', { headers: existingCookie ? { cookie: existingCookie } : {} });
     const cookie = response.headers.get('set-cookie').split(';')[0];
     return { cookie, state: await response.json(),
       get: async () => (await fetch(base + '/api/web/session', { headers: { cookie } })).json(),
@@ -29,6 +29,81 @@ async function setup(t) {
   }
   return { tutor, browser, base };
 }
+
+test('web progression, tasks and streak survive reload, roll over at Lagos midnight, and reset durably', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'tutor-web-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  let now = new Date('2025-01-07T22:59:00Z');
+  const options = { path: join(dir, 'progress.json'), now: () => now };
+  const sessionPath = join(dir, 'sessions.json');
+  const { browser } = await setup(t, { progress: createProgress(options), sessionPath });
+  const web = await browser();
+  const send = async (message) => {
+    const response = await web.post('message', { message });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  assert.equal((await send('learn rag')).profile.xp, 0);
+  assert.equal((await send('ready')).profile.xp, 12);
+  assert.equal((await send('What is RAG?')).profile.xp, 25);
+  assert.equal((await send('quiz rag')).profile.xp, 25);
+  assert.equal((await send('B')).profile.xp, 30);
+  assert.equal((await send('C')).profile.xp, 35);
+  const finished = await send('D');
+  assert.equal(finished.profile.xp, 85);
+  assert.equal(finished.profile.streak, 1);
+  assert.equal(finished.profile.rank, 'Amateur');
+  assert.equal(finished.score.completed, 1);
+  assert.ok(finished.profile.tasks.every(({ count, target }) => count === target));
+  assert.equal((await send('What is RAG?')).profile.xp, 88);
+  const reload = await browser(web.cookie);
+  assert.equal(reload.cookie, web.cookie);
+  assert.deepEqual(reload.state, await web.get());
+  assert.equal(reload.state.profile.date, '2025-01-07');
+  const restarted = await setup(t, { progress: createProgress(options), sessionPath });
+  const returned = await restarted.browser(web.cookie);
+  assert.equal(returned.cookie, web.cookie);
+  assert.deepEqual(returned.state.profile, reload.state.profile);
+
+  now = new Date('2025-01-07T23:00:00Z');
+  const rollover = await web.get();
+  assert.equal(rollover.profile.date, '2025-01-08');
+  assert.equal(rollover.profile.streak, 1);
+  assert.equal(rollover.profile.xp, 88);
+  assert.ok(rollover.profile.tasks.every(({ count }) => count === 0));
+  const secondDay = await send('menu');
+  assert.equal(secondDay.profile.streak, 2);
+  assert.equal(secondDay.profile.xp, 93);
+  assert.equal((await send('menu')).profile.xp, 93);
+  now = new Date('2025-01-09T23:00:00Z');
+  assert.equal((await web.get()).profile.streak, 0);
+  assert.equal((await send('learn rag')).profile.streak, 1);
+  assert.equal((await send('ready')).quiz.at, 0);
+  const reset = await send('reset');
+  const fresh = await browser();
+  assert.deepEqual({ ...reset, replies: undefined }, { ...fresh.state, replies: undefined });
+  const afterReset = await setup(t, { progress: createProgress(options), sessionPath });
+  const reopened = await afterReset.browser(web.cookie);
+  assert.equal(reopened.cookie, web.cookie);
+  assert.deepEqual(reopened.state, fresh.state);
+});
+
+test('playing only quizzes can advance through all fifteen ranks', async () => {
+  const progress = createProgress({ now: () => new Date('2025-01-07T12:00:00Z') });
+  const tutor = createTutor({ retrieve: async () => sources, progress });
+  const id = 'web:test-only';
+  const observed = new Set([tutor.state(id).profile.rank]);
+  for (let i = 0; i < 210; i++) {
+    for (const message of ['quiz rag', 'B', 'C', 'D']) {
+      await tutor.reply(id, message);
+      observed.add(tutor.state(id).profile.rank);
+    }
+  }
+  assert.deepEqual([...observed], levels.map(({ name }) => name));
+  assert.equal(tutor.state(id).profile.xp, 5_285);
+  assert.equal(tutor.state(id).profile.nextRank, null);
+  assert.equal(tutor.state(id).score.completed, 210);
+});
 
 test('browser identity persists and isolates profiles; quiz snapshots never reveal answers', async (t) => {
   const { browser } = await setup(t);

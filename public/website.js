@@ -16,7 +16,12 @@ let state;
 let busy = false;
 let currentView = 'overview';
 let transcript = [];
+const welcome = $('#messages').firstElementChild;
+const dateLabel = new Intl.DateTimeFormat('en', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' });
+let dayFormat;
+let renderedLocalDay;
 try { transcript = JSON.parse(sessionStorage.getItem('ai-tutor.web-chat') || '[]'); if (!Array.isArray(transcript)) transcript = []; } catch { transcript = []; }
+transcript = transcript.filter((item) => typeof item?.text === 'string' && ['', 'mine', 'error'].includes(item.kind)).slice(-40);
 function saveChat() { try { sessionStorage.setItem('ai-tutor.web-chat', JSON.stringify(transcript.slice(-40))); } catch {} }
 
 function view(name) {
@@ -38,11 +43,13 @@ function topicCard(slug, index) {
 $('#featured-topics').innerHTML = ['rag', 'agents', 'chatbots'].map(topicCard).join('');
 $('#all-topics').innerHTML = Object.keys(catalog).map(topicCard).join('');
 $('#studio-topic').innerHTML = Object.entries(catalog).map(([slug, [title]]) => `<option value="${slug}">${title}</option>`).join('');
-$('#today-label').textContent = new Intl.DateTimeFormat('en', { weekday: 'long', month: 'short', day: 'numeric' }).format(new Date());
 
 function render(data) {
+  if (state?.profile.timeZone !== data.profile.timeZone) dayFormat = new Intl.DateTimeFormat('en', { timeZone: data.profile.timeZone, dateStyle: 'short' });
   state = data;
   const { profile: p, score, lesson, quiz } = data;
+  renderedLocalDay = dayFormat.format(new Date());
+  $('#today-label').textContent = dateLabel.format(new Date(p.date));
   $('#connection-error').hidden = true;
   $('#stat-xp').textContent = p.xp.toLocaleString();
   $('#stat-streak').textContent = p.streak;
@@ -131,6 +138,10 @@ async function send(message) {
   try {
     const data = await api('message', { message });
     pending.remove();
+    if (message.trim().toLowerCase() === 'reset') {
+      transcript = []; saveChat();
+      $('#messages').replaceChildren(welcome);
+    }
     for (const reply of data.replies) append(reply);
     render(data);
     if (data.quiz && matchMedia('(max-width:700px)').matches) $('#active-activity').scrollIntoView({ block: 'start', behavior: 'smooth' });
@@ -142,13 +153,15 @@ async function send(message) {
 }
 
 async function refresh(restore = false) {
+  if (busy) return;
+  setBusy(true);
   try {
     const data = await api('session'); render(data);
     if (restore && !transcript.length && data.lesson?.text) append('*Your current lesson*\n\n' + data.lesson.text);
   } catch (error) {
     $('#connection-error').textContent = 'Could not load your progress. Select Refresh in the tutor to reconnect. ' + error.message;
     $('#connection-error').hidden = false;
-  }
+  } finally { setBusy(false); }
 }
 
 document.addEventListener('click', (event) => {
@@ -182,6 +195,8 @@ $('#message').addEventListener('keydown', (event) => {
 $('#close-connect').addEventListener('click', () => $('#connect-dialog').close());
 $('#connect-form').addEventListener('submit', async (event) => {
   event.preventDefault();
+  if (busy) return;
+  setBusy(true);
   $('#connect-submit').disabled = true;
   $('#connect-status').textContent = 'Connecting your learning…';
   try {
@@ -192,8 +207,11 @@ $('#connect-form').addEventListener('submit', async (event) => {
     if (data.lesson?.text) append('*Your current lesson*\n\n' + data.lesson.text);
     render(data); $('#connect-code').value = ''; $('#connect-dialog').close(); view('tutor');
   } catch (error) { $('#connect-status').textContent = error.message; }
-  finally { $('#connect-submit').disabled = false; }
+  finally { $('#connect-submit').disabled = false; setBusy(false); }
 });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && !busy && state) void refresh(); });
-for (const item of transcript) if (typeof item.text === 'string' && ['', 'mine', 'error'].includes(item.kind)) append(item.text, item.kind, false);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && state) void refresh(); });
+setInterval(() => {
+  if (!document.hidden && dayFormat && dayFormat.format(new Date()) !== renderedLocalDay) void refresh();
+}, 15_000);
+for (const item of transcript) append(item.text, item.kind, false);
 await refresh(true);
