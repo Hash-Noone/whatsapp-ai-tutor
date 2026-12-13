@@ -26,6 +26,9 @@ export function createApp({ tutor, whatsapp = {}, fetcher = fetch, webSessions =
   }
   app.use('/api/web', express.json({ limit: '16kb' }), (req, res, next) => {
     res.set('Cache-Control', 'no-store');
+    const local = ['localhost', '127.0.0.1', '[::1]'].includes(req.hostname);
+    const secure = req.secure || req.get('x-forwarded-proto') === 'https';
+    if (!local && !secure) return res.status(426).json({ error: 'Open the website over HTTPS to protect your learning profile.' });
     if (req.method !== 'GET' && req.get('origin')) {
       let origin;
       try { origin = new URL(req.get('origin')).host; } catch {}
@@ -33,8 +36,12 @@ export function createApp({ tutor, whatsapp = {}, fetcher = fetch, webSessions =
     }
     if (!budget('ip:' + req.ip, 90)) return res.status(429).json({ error: 'A little breather! Please try again in a minute.' });
     const token = req.get('cookie')?.split(';').map((part) => part.trim()).find((part) => part.startsWith('tutor_session='))?.slice(14);
-    req.learner = webSessions.open(token);
-    res.cookie('tutor_session', req.learner.token, { httpOnly: true, sameSite: 'lax', secure: req.secure || req.get('x-forwarded-proto') === 'https', maxAge: 365 * 24 * 60 * 60_000, path: '/' });
+    try { req.learner = webSessions.open(token); }
+    catch (error) {
+      if (error.status === 503) return res.status(503).json({ error: 'Browser session capacity reached. Existing browsers can continue; please try again later.' });
+      throw error;
+    }
+    res.cookie('tutor_session', req.learner.token, { httpOnly: true, sameSite: 'lax', secure: secure || !local, maxAge: 365 * 24 * 60 * 60_000, path: '/' });
     next();
   });
   const state = (learner) => ({ ...tutor.state(learner.id), linked: learner.linked });
@@ -43,7 +50,12 @@ export function createApp({ tutor, whatsapp = {}, fetcher = fetch, webSessions =
     const message = req.body?.message;
     if (typeof message !== 'string' || !message.trim() || message.length > 4096) return res.status(400).json({ error: 'Enter a message up to 4096 characters.' });
     if (!budget('learner:' + req.learner.id, 20) || !budget('ai:global', 100)) return res.status(429).json({ error: 'You’re moving fast! Try again in a minute.' });
-    const replies = await tutor.reply(req.learner.id, message);
+    let replies;
+    try { replies = await tutor.reply(req.learner.id, message, { expectedRevision: req.body.expectedRevision ?? null }); }
+    catch (error) {
+      if (error.status === 409) return res.status(409).json({ error: error.message, ...state(req.learner) });
+      throw error;
+    }
     res.json({ replies, ...state(req.learner) });
   });
   app.post('/api/web/link', (req, res) => {
