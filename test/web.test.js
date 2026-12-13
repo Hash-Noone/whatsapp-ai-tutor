@@ -102,7 +102,16 @@ test('one-time WhatsApp pairing continues the exact quiz, XP, and subsequent Wha
   assert.deepEqual(linked.quiz, before.quiz);
   assert.equal(linked.profile.xp, before.profile.xp);
   assert.notEqual(web.cookie, originalCookie);
-  assert.equal((await (await fetch(base + '/api/web/session', { headers: { cookie: originalCookie } })).json()).linked, false);
+  const lateRefresh = await fetch(base + '/api/web/session', { headers: { cookie: originalCookie } });
+  assert.equal(lateRefresh.status, 401);
+  assert.equal(lateRefresh.headers.get('set-cookie'), null);
+  const lateMessage = await fetch(base + '/api/web/message', {
+    method: 'POST', headers: { cookie: originalCookie, origin: base, 'content-type': 'application/json' },
+    body: JSON.stringify({ message: 'menu' }),
+  });
+  assert.equal(lateMessage.status, 401);
+  assert.equal(lateMessage.headers.get('set-cookie'), null);
+  assert.equal((await web.get()).linked, true);
   assert.equal((await (await browser()).post('link', { code })).status, 400);
   assert.equal((await web.post('message', { message: 'B', expectedRevision: linked.revision })).headers.get('set-cookie'), null);
   assert.equal(tutor.state(id).quiz.at, 2);
@@ -257,7 +266,7 @@ test('anonymous session growth is bounded without evicting existing paired crede
   const saved = readFileSync(path, 'utf8');
   assert.throws(() => store.open(), { status: 503 });
   assert.equal(readFileSync(path, 'utf8'), saved);
-  assert.throws(() => store.open(first.token), { status: 503 });
+  assert.equal(store.open(first.token), null);
   assert.equal(store.open(linked.token).id, 'whatsapp:12345');
   const restarted = createWebSessions({ path, maxSessions: 2 });
   assert.throws(() => restarted.open(), { status: 503 });

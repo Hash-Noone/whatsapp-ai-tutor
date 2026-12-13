@@ -52,6 +52,10 @@ export function createApp({ tutor, whatsapp = {}, fetcher = fetch, webSessions =
       res.status(503).json({ error: 'Browser session capacity reached. Existing browsers can continue; please try again later.' });
       return null;
     }
+    if (!learner) {
+      res.status(401).json({ error: 'This browser session is no longer valid. Refresh, or clear this site’s cookies if the problem persists.' });
+      return null;
+    }
     if (learner.token !== req.webToken) setSessionCookie(req, res, learner.token);
     return learner;
   }

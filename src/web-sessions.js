@@ -25,8 +25,9 @@ export function createWebSessions({ path, now = Date.now, maxSessions = 10_000 }
   }
   return {
     open(token) {
-      if (/^[a-f0-9]{64}$/.test(token ?? '') && sessions.has(hash(token))) {
-        return { token, ...sessions.get(hash(token)) };
+      if (/^[a-f0-9]{64}$/.test(token ?? '')) {
+        const session = sessions.get(hash(token));
+        return session ? { token, ...session } : null;
       }
       if (sessions.size >= maxSessions) {
         throw Object.assign(new Error('Browser session capacity reached. Please try again later.'), { status: 503 });
