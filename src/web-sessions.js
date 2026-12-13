@@ -12,6 +12,7 @@ export function createWebSessions({ path, now = Date.now, maxSessions = 10_000 }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
   }
   const sessions = new Map(Object.entries(saved));
+  const revoked = new Map();
   const codes = new Map();
   const issuance = new Map();
   function newToken() {
@@ -26,8 +27,11 @@ export function createWebSessions({ path, now = Date.now, maxSessions = 10_000 }
   return {
     open(token) {
       if (/^[a-f0-9]{64}$/.test(token ?? '')) {
-        const session = sessions.get(hash(token));
-        return session ? { token, ...session } : null;
+        const key = hash(token);
+        const session = sessions.get(key);
+        if (session) return { token, ...session };
+        if (revoked.get(key) > now()) return null;
+        revoked.delete(key);
       }
       if (sessions.size >= maxSessions) {
         throw Object.assign(new Error('Browser session capacity reached. Please try again later.'), { status: 503 });
@@ -53,7 +57,8 @@ export function createWebSessions({ path, now = Date.now, maxSessions = 10_000 }
     link(token, code) {
       const key = hash(String(code).replace(/[\s-]/g, '').toUpperCase());
       const pending = codes.get(key);
-      if (!pending || pending.expires <= now()) return false;
+      const time = now();
+      if (!pending || pending.expires <= time) return false;
       if (!/^[a-f0-9]{64}$/.test(token ?? '')) return false;
       const oldKey = hash(token);
       const previous = sessions.get(oldKey);
@@ -68,6 +73,9 @@ export function createWebSessions({ path, now = Date.now, maxSessions = 10_000 }
         throw error;
       }
       codes.delete(key);
+      for (const [key, expires] of revoked) if (expires <= time) revoked.delete(key);
+      if (revoked.size >= 1000) revoked.delete(revoked.keys().next().value);
+      revoked.set(oldKey, time + 5 * 60_000);
       return linked;
     },
   };

@@ -53,7 +53,7 @@ export function createApp({ tutor, whatsapp = {}, fetcher = fetch, webSessions =
       return null;
     }
     if (!learner) {
-      res.status(401).json({ error: 'This browser session is no longer valid. Refresh, or clear this site’s cookies if the problem persists.' });
+      res.status(401).json({ error: 'Your browser session just changed. Refresh and try again.' });
       return null;
     }
     if (learner.token !== req.webToken) setSessionCookie(req, res, learner.token);

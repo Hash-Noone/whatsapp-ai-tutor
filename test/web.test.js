@@ -36,7 +36,7 @@ async function setup(t, { now, trustProxy, maxSessions } = {}) {
       get: async () => (await fetch(base + '/api/web/session', { headers: { ...headers, cookie } })).json(),
       post: async (route, body, extra = {}) => {
         const result = await fetch(base + '/api/web/' + route, {
-          method: 'POST', headers: { cookie, origin: base, 'content-type': 'application/json', ...headers, ...extra },
+          method: 'POST', headers: { origin: base, 'content-type': 'application/json', ...headers, cookie, ...extra },
           body: JSON.stringify(body),
         });
         cookie = result.headers.get('set-cookie')?.split(';')[0] ?? cookie;
@@ -83,7 +83,8 @@ test('browser identity persists and isolates profiles; quiz snapshots never reve
 });
 
 test('one-time WhatsApp pairing continues the exact quiz, XP, and subsequent WhatsApp state', async (t) => {
-  const { tutor, browser, base } = await setup(t);
+  let time = Date.parse('2026-12-12T12:00:00Z');
+  const { tutor, browser, base } = await setup(t, { now: () => time });
   const id = 'whatsapp:123456789';
   await tutor.reply(id, 'learn rag');
   await tutor.reply(id, 'ready');
@@ -116,6 +117,22 @@ test('one-time WhatsApp pairing continues the exact quiz, XP, and subsequent Wha
   assert.equal((await web.post('message', { message: 'B', expectedRevision: linked.revision })).headers.get('set-cookie'), null);
   assert.equal(tutor.state(id).quiz.at, 2);
   assert.equal(tutor.state(id).profile.xp, (await web.get()).profile.xp);
+  time += 5 * 60_000;
+  const recovered = await browser({ cookie: originalCookie });
+  assert.equal(recovered.state.linked, false);
+  assert.notEqual(recovered.cookie, originalCookie);
+});
+
+test('a browser with a cookie missing from the session store can recover and pair', async (t) => {
+  const previous = await setup(t);
+  const stale = await previous.browser();
+  const { browser, sendWhatsApp } = await setup(t);
+  const recovered = await browser({ cookie: stale.cookie });
+  assert.notEqual(recovered.cookie, stale.cookie);
+  assert.equal(recovered.state.linked, false);
+  const code = (await sendWhatsApp('123456789', 'website')).match(/code: ([A-F0-9]{10})/)[1];
+  assert.equal((await recovered.post('link', { code })).status, 200);
+  assert.equal((await recovered.get()).linked, true);
 });
 
 test('codes expire, replacement revokes older codes, and browser credentials are hashed on disk', (t) => {
