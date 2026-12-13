@@ -78,6 +78,10 @@ $('#studio-topic').innerHTML = Object.entries(catalog).map(([slug, [title]]) => 
 $('#today-label').textContent = new Intl.DateTimeFormat('en', { weekday: 'long', month: 'short', day: 'numeric' }).format(new Date());
 
 function render(data) {
+  const activity = $('#active-activity');
+  const sameQuiz = data.quiz && JSON.stringify(data.quiz) === JSON.stringify(state?.quiz);
+  const feedback = sameQuiz && activity.querySelector('.quiz-feedback');
+  const review = sameQuiz && activity.querySelector('.quiz-review');
   state = data;
   const { profile: p, score, lesson, quiz } = data;
   $('#connection-error').hidden = true;
@@ -114,7 +118,6 @@ function render(data) {
     $('#continue-button').textContent = 'Start learning ↗';
     $('#hero-footnote').textContent = 'A short lesson. A 3-question challenge.';
   }
-  const activity = $('#active-activity');
   if (quiz) {
     activity.innerHTML = `<p class="eyebrow">YOUR ACTIVE CHALLENGE</p><h2>${escape(catalog[quiz.topic]?.[0] ?? quiz.topic)}</h2><p>Question ${quiz.at + 1} of ${quiz.total}</p><progress value="${quiz.at}" max="${quiz.total}" aria-label="Quiz progress"></progress><p class="question">${escape(quiz.question)}</p><div class="quiz-options">${quiz.options.map((option, i) => `<button class="quiz-option" data-message="${'ABCD'[i]}" ${busy ? 'disabled' : ''}><b>${'ABCD'[i]}</b><span>${escape(option)}</span></button>`).join('')}</div>`;
   } else if (lesson) {
@@ -122,6 +125,7 @@ function render(data) {
   } else {
     activity.innerHTML = '<p class="eyebrow">A FRESH PERSPECTIVE</p><h2>Curiosity looks good on you.</h2><p>Choose a lesson below or ask a question. Your XP and daily challenges update as you go.</p>';
   }
+  if (feedback && review) activity.prepend(feedback, review);
 }
 
 function append(text, kind = '', remember = true) {
@@ -177,7 +181,7 @@ async function send(message) {
       feedback.className = 'quiz-feedback';
       feedback.textContent = data.replies[0].split('\n')[0].replace(/\*/g, '');
       const review = document.createElement('button');
-      review.className = 'text-button';
+      review.className = 'text-button quiz-review';
       review.textContent = 'Review answer explanation ↑';
       review.addEventListener('click', () => focusReply(replies[0]));
       $('#active-activity').prepend(feedback, review);

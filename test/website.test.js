@@ -47,7 +47,7 @@ async function openWebsite(initial = {}, response = {}) {
     requestAnimationFrame: (callback) => callback(),
     fetch: async (_url, options) => ({ ok: true, json: async () => ({ ...base, ...(options.body ? response : initial) }) }),
   });
-  return { ...actions, node, calls, focused: () => focused,
+  return { ...actions, node, calls, focused: () => focused, document,
     click: (selector) => node(selector).listeners.click() };
 }
 
@@ -94,4 +94,17 @@ test('a follow-up question during a quiz focuses its answer instead of the uncha
   await page.send('What does RAG mean?');
   assert.equal(page.focused().className, 'bubble ');
   assert.equal(page.calls.at(-1).target, page.node('#messages'));
+});
+
+test('returning from a citation preserves feedback and its explanation link for the same question', async () => {
+  const quiz = { topic: 'rag', at: 1, total: 3, question: 'What grounds an answer?', options: ['Context', 'Guessing'] };
+  const page = await openWebsite({ quiz }, { quiz, replies: ['✓ Correct!\nFull cited explanation', 'Next question'] });
+  await page.send('A');
+  const [feedback, review] = page.node('#active-activity').children;
+  await page.document.visibilitychange();
+  // The visibility handler starts an asynchronous session refresh.
+  await new Promise(setImmediate);
+  assert.deepEqual(page.node('#active-activity').children, [feedback, review]);
+  review.listeners.click();
+  assert.equal(page.focused().className, 'bubble ');
 });
