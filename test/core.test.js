@@ -52,6 +52,25 @@ test('offline chatbot lessons and quizzes leave Gradio directives and fenced exa
   assert.ok(state('learner').quiz.options.includes('streaming'));
 });
 
+test('offline lesson and quiz excerpts preserve link labels without HTML or Markdown link syntax', async () => {
+  const passages = [
+    { ...sources[0], text: 'Retrieval grounds answers. Read the <A href="https://example.org/chat" title="a > b">community notes</A>, [the guide](https://example.org/Guide_(intro)), and [the overview][intro].\n\n[intro]: https://example.org/overview' },
+    ...sources.slice(1),
+  ];
+  const { reply, state } = createTutor({ retrieve: async () => passages });
+  const [lesson] = await reply('learner', 'learn rag');
+  const check = (text) => {
+    assert.match(text, /Read the community notes, the guide, and the overview\./);
+    assert.doesNotMatch(text, /<\/?a\b|example\.org|\[intro\]/i);
+  };
+  check(lesson);
+  assert.ok(lesson.includes(sources[0].url));
+  await reply('learner', 'ready');
+  check(state('learner').quiz.question);
+  await reply('tester', 'quiz agents');
+  check(state('tester').quiz.question);
+});
+
 test('notebook Markdown and section titles survive chunking; output and images do not', () => {
   const raw = JSON.stringify({ cells: [
     { cell_type: 'code', source: ['never execute'], outputs: [{ text: 'skip me' }] },

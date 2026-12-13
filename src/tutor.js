@@ -51,7 +51,11 @@ function citations(sources, refs) {
 function excerpt(source) {
   return source.text
     .replace(/^`{3,}[^\n]*\n[\s\S]*?^`{3,}[^\n]*|^\$(?:demo|code)_\S+.*$/gm, '')
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/\s+/g, ' ').trim().slice(0, 460);
+    .replace(/<\/?a(?=\s|\/?>)(?:[^<>"']|"[^"]*"|'[^']*')*>/gi, '')
+    .replace(/^ {0,3}\[[^\]\n]+\]:[ \t]+\S.*$/gm, '')
+    .replace(/!?\[([^\[\]\n]+)\](?:\((?:[^()\n]|\([^()\n]*\))*\)|\[[^\[\]\n]*\])/g, '$1')
+    .replace(/<((?:https?:\/\/|mailto:)[^<>\s]+)>/gi, '$1')
+    .replace(/\s+/g, ' ').trim().slice(0, 460);
 }
 
 function questionText(quiz) {
