@@ -205,3 +205,12 @@ test('keyword retrieval returns nothing for questions outside the course vocabul
   assert.deepEqual(await retrieve('What is the capital of France?'), []);
   assert.equal((await retrieve('How does retrieval use an evidence corpus?')).length, 6);
 });
+
+test('offline extracts render math and code as plain text and mark cut-off fragments', async () => {
+  const technical = { ...sources[0], text: 'Self-attention compares each input $x^{(i)}$ with every other token using `softmax` weights so the context vector mixes relevant tokens.\n\n```python\nprint("hidden")\n```\n\n' + 'Retrieval lists - corpus - index - ranker '.repeat(20) };
+  const { reply } = createTutor({ retrieve: async () => [technical, sources[1]] });
+  const [answer] = await reply('student', 'How does self-attention weight tokens?');
+  assert.match(answer, /input x\^\(i\) with every other token using softmax weights/);
+  assert.doesNotMatch(answer, /\$|`|hidden/);
+  assert.match(answer, /\[1\] [^\n]*[.!?…]\n/);
+});

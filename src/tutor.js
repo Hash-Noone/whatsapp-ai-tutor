@@ -64,6 +64,7 @@ const entities = { '&nbsp;': ' ', '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot
 function clean(text) {
   return text
     .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/```[\s\S]*?(?:```|$)/g, ' ')
     .replace(/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/gm, ' ')
     .replace(/^[^<>]*="[^<>]*\/?>/, ' ')
     .replace(/<\/?[A-Za-z][^>]*>/g, ' ')
@@ -75,6 +76,9 @@ function clean(text) {
     .replace(/&(?:nbsp|amp|lt|gt|quot|#39);/g, (entity) => entities[entity])
     .replace(/^\s*>\s?(?:\[![A-Z]+\]\s*)?/gm, '')
     .replace(/\$(?:code|demo)_\w+/g, '')
+    .replace(/\$\$[\s\S]*?\$\$/g, ' ')
+    .replace(/\$([^$\n]{1,80})\$/g, (_, math) => math.replace(/\\[a-z]+\s*|[{}]/gi, ''))
+    .replace(/`([^`\n]+)`/g, '$1')
     .replace(/(\*\*|__)(.+?)\1/g, '$2')
     .replace(/\s+/g, ' ').trim();
 }
@@ -102,8 +106,8 @@ function excerpt(source, max = 460, query = '') {
     const room = max - out.length - (out ? 2 : 1);
     const cut = rest.lastIndexOf(' ', room);
     out = (out ? out + ' ' : '') + rest.slice(0, cut > room / 2 ? cut : room).replace(/[\s,;:–—-]+$/, '') + '…';
-  }
-  return out;
+  } else if (rest && !/[.!?…]$/.test(out)) out = out.replace(/[\s,;:–—-]+$/, '') + '…';
+  return out.replace(/:$/, '.');
 }
 
 function pick(sources, count) {
