@@ -180,12 +180,12 @@ export function createTutor({ retrieve, ai, maxSessions = 2000, progress = creat
     const answer = await generate(instruction + ' Every factual paragraph must cite its sources inline using [1] style citations. Use at most 1300 characters of plain text formatted for WhatsApp: *single asterisks* for emphasis, no headings, tables or links.', input, sources, answerSchema);
     if (answer?.text === '' && !lesson) return { text: noSources };
     if (validText(answer?.text, 1800)) {
-      const inlineRefs = [...answer.text.matchAll(/\[(\d+(?:\s*,\s*\d+)*)\]/g)]
+      const inlineRefs = [...answer.text.matchAll(/(?<![\w\])])\[(\d+(?:\s*,\s*\d+)*)\]/g)]
         .flatMap((match) => match[1].split(',').map(Number));
       if (inlineRefs.length && inlineRefs.every((ref) => validRef(ref, sources))) {
         const order = [...new Set(inlineRefs)];
         const used = order.map((ref) => sources[ref - 1]);
-        const text = whatsappMarkup(answer.text).replace(/\[(\d+(?:\s*,\s*\d+)*)\]/g, (_, list) =>
+        const text = whatsappMarkup(answer.text).replace(/(?<![\w\])])\[(\d+(?:\s*,\s*\d+)*)\]/g, (_, list) =>
           '[' + list.split(',').map((ref) => order.indexOf(Number(ref)) + 1).join(', ') + ']');
         return { text: text + '\n\n*Sources*\n' + citations(used, used.map((_, i) => i + 1)), sources: lesson ? sources : used };
       }
