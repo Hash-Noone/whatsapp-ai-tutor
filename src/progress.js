@@ -107,44 +107,49 @@ export function createProgress({ path, timeZone = 'Africa/Lagos', now = () => ne
     ].filter(Boolean).join('\n');
   }
 
+  function snapshot(id) {
+    const day = today();
+    const user = users.get(id) ?? { xp: 0, streak: 0, counts: {}, day: null };
+    const level = currentLevel(user.xp);
+    const next = levels[level + 1];
+    return {
+      xp: user.xp, level: level + 1, rank: levels[level].name,
+      levelXp: levels[level].xp, nextLevelXp: next?.xp ?? null,
+      nextRank: next?.name ?? null,
+      streak: user.day === day || user.day === day - 1 ? user.streak : 0,
+      date: new Date(day * dayMs).toISOString().slice(0, 10),
+      timeZone, levels,
+      tasks: dailyGoals(day).map((goal) => ({ ...goal,
+        count: Math.min(user.day === day ? user.counts[goal.key] ?? 0 : 0, goal.target),
+      })),
+    };
+  }
+
   return {
     record,
-    snapshot(id) {
-      const day = today();
-      const user = users.get(id) ?? { xp: 0, streak: 0, counts: {}, day: null };
-      const level = currentLevel(user.xp);
-      const next = levels[level + 1];
-      return {
-        xp: user.xp, level: level + 1, rank: levels[level].name,
-        levelXp: levels[level].xp, nextLevelXp: next?.xp ?? null,
-        nextRank: next?.name ?? null,
-        streak: user.day >= day - 1 ? user.streak : 0,
-        timeZone, levels,
-        tasks: dailyGoals(day).map((goal) => ({ ...goal,
-          count: Math.min(user.day === day ? user.counts[goal.key] ?? 0 : 0, goal.target),
-        })),
-      };
-    },
+    snapshot,
     profile(id) {
-      const { xp, streak } = users.get(id);
-      const level = currentLevel(xp);
-      const next = levels[level + 1];
+      const { xp, streak, level, rank, nextRank, nextLevelXp } = snapshot(id);
       return [
-        '*Your profile*', 'Level ' + (level + 1) + '/' + levels.length + ' · ' + levels[level].name,
-        xp + ' total XP', next ? (next.xp - xp) + ' XP to ' + next.name : 'Top level reached',
+        '*Your profile*', 'Level ' + level + '/' + levels.length + ' · ' + rank,
+        xp + ' total XP', nextRank ? (nextLevelXp - xp) + ' XP to ' + nextRank : 'Top level reached',
         'Daily streak: ' + streak + (streak === 1 ? ' day' : ' days'),
       ].join('\n');
     },
     daily(id) {
-      const { day, counts } = users.get(id);
-      return ['*Daily tasks*', ...dailyGoals(day).map(({ key, target, label, xp }) => {
-        const count = Math.min(counts[key] ?? 0, target);
-        return (count === target ? '✓ ' : '• ') + label + ' (' + count + '/' + target + ') · +' + xp + ' XP';
-      }), 'Tasks reset at midnight (' + timeZone + ').'].join('\n');
+      return ['*Daily tasks*', ...snapshot(id).tasks.map(({ count, target, label, xp }) =>
+        (count === target ? '✓ ' : '• ') + label + ' (' + count + '/' + target + ') · +' + xp + ' XP'
+      ), 'Tasks reset at midnight (' + timeZone + ').'].join('\n');
     },
     reset(id) {
       const user = users.get(id);
-      if (users.delete(id) && user.xp > 0) persist();
+      if (!users.delete(id)) return;
+      try {
+        if (user.xp > 0) persist();
+      } catch (error) {
+        users.set(id, user);
+        throw error;
+      }
     },
   };
 }

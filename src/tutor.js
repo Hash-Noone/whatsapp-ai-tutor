@@ -177,17 +177,12 @@ export function createTutor({ retrieve, ai, maxSessions = 2000, progress = creat
     }
     if (command === 'level' || command === 'profile') return [progress.profile(id)];
     if (command === 'daily') return [progress.daily(id)];
-    if (command === 'reset') {
-      sessions.delete(id);
-      progress.reset(id);
-      return ['Progress cleared.', menu];
-    }
     if (session.quiz && /^[a-d]$/i.test(command)) return grade(session, command.toUpperCase(), award);
     if (session.lesson && ['ready', 'quiz'].includes(command)) {
       const { topic, sources } = session.lesson;
       if (!session.lesson.completed) {
-        session.lesson.completed = true;
         award('lesson');
+        session.lesson.completed = true;
       }
       return [await startQuiz(session, topic, sources)];
     }
@@ -230,10 +225,15 @@ export function createTutor({ retrieve, ai, maxSessions = 2000, progress = creat
         if (expectedRevision !== undefined && expectedRevision !== activityRevision(sessionsFor(id).get(id))) {
           throw Object.assign(new Error('Your lesson or quiz changed in another tab or WhatsApp. Review your current activity and try again.'), { status: 409 });
         }
+        if (text.trim().toLowerCase() === 'reset') {
+          progress.reset(id);
+          sessionsFor(id).delete(id);
+          return ['Progress cleared.', menu];
+        }
         const rewards = [progress.record(id)];
         const replies = await handle(id, text, (...events) => rewards.push(progress.record(id, events)));
         const summary = rewards.filter(Boolean).join('\n');
-        if (summary && text.trim().toLowerCase() !== 'reset') replies[0] += '\n\n' + summary;
+        if (summary) replies[0] += '\n\n' + summary;
         return replies;
       });
       queues.set(id, pending);

@@ -17,6 +17,32 @@ test('the fifteen named levels are in order with strictly increasing XP gaps', (
   }
 });
 
+test('every exact threshold unlocks its rank and XP can go beyond Black Diamond', () => {
+  const progress = createProgress({ now: () => new Date('2025-01-07T12:00:00Z') });
+  const id = 'web:rank-boundaries';
+  for (const [index, { name, xp }] of levels.entries()) {
+    if (index > 0) {
+      const below = xp - 1 - progress.snapshot(id).xp;
+      const odd = below % 2;
+      progress.record(id, [...(odd ? ['correct'] : []), ...Array((below - 5 * odd) / 2).fill('answer')]);
+      assert.equal(progress.snapshot(id).xp, xp - 1);
+      assert.equal(progress.snapshot(id).rank, levels[index - 1].name);
+      assert.match(progress.record(id, ['answer']), new RegExp('Level up: ' + name));
+      assert.equal(progress.snapshot(id).xp, xp + 1);
+      const exact = 'web:exact-' + index;
+      progress.record(exact, Array(xp / 2).fill('answer'));
+      assert.equal(progress.snapshot(exact).xp, xp);
+      assert.equal(progress.snapshot(exact).rank, name);
+    }
+    const rank = progress.snapshot(id);
+    assert.equal(rank.rank, name);
+    assert.equal(rank.level, index + 1);
+    assert.equal(rank.levelXp, xp);
+    assert.equal(rank.nextRank, levels[index + 1]?.name ?? null);
+    assert.equal(rank.nextLevelXp, levels[index + 1]?.xp ?? null);
+  }
+});
+
 test('zero-XP profiles are not written to the progression file', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'ai-tutor-test-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -47,6 +73,42 @@ test('a failed final quiz XP save can be retried without skipping or double-coun
   rmSync(path + '.tmp', { recursive: true });
   assert.match((await reply('student', 'D'))[1], /Quiz complete: 3\/3/);
   assert.match((await reply('student', 'profile'))[0], /60 total XP/);
+});
+
+test('a failed lesson XP save can be retried, and a failed reset retains activity and saved progress', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'ai-tutor-test-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, 'progress.json');
+  let now = new Date('2025-01-07T12:00:00Z');
+  const progress = createProgress({ path, now: () => now });
+  const sources = ['Retrieval', 'Generation', 'Evaluation'].map((title) => ({
+    title, text: title + ' helps language models work with evidence from a trusted corpus.',
+    repo: 'test/source', url: 'https://github.com/test/source',
+  }));
+  const { reply, state } = createTutor({ progress, retrieve: async () => sources });
+  const id = 'web:student';
+  await reply(id, 'learn rag');
+  mkdirSync(path + '.tmp');
+  await assert.rejects(reply(id, 'ready'), { code: 'EISDIR' });
+  assert.equal(state(id).profile.xp, 0);
+  assert.ok(state(id).lesson);
+  rmSync(path + '.tmp', { recursive: true });
+  assert.match((await reply(id, 'ready'))[0], /\+12 XP/);
+  assert.doesNotMatch((await reply(id, 'ready'))[0], /XP/);
+  await reply(id, 'B');
+  now = new Date('2025-01-08T12:00:00Z');
+  const before = state(id);
+  const saved = readFileSync(path, 'utf8');
+  mkdirSync(path + '.tmp');
+  await assert.rejects(reply(id, 'reset'), { code: 'EISDIR' });
+  assert.deepEqual(state(id), before);
+  assert.equal(readFileSync(path, 'utf8'), saved);
+  rmSync(path + '.tmp', { recursive: true });
+  assert.equal((await reply(id, '  ReSeT  '))[0], 'Progress cleared.');
+  assert.deepEqual(state(id), state('web:new'));
+  assert.equal(createProgress({ path }).snapshot(id).xp, 0);
+  assert.equal((await reply(id, 'reset'))[0], 'Progress cleared.');
+  assert.equal(state(id).profile.streak, 0);
 });
 
 test('daily tasks rotate at Lagos midnight and streaks persist, continue once, and break after a missed day', (t) => {
