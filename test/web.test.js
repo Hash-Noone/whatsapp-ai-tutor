@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../src/app.js';
@@ -13,21 +14,53 @@ const sources = Array.from({ length: 4 }, (_, i) => ({ topic: 'rag', title: 'Ret
   text: ['Retrieval', 'Documents', 'Embeddings', 'Generation'][i] + ' connects a language model to relevant knowledge from a trusted collection of documents. Use the resulting context to ground the response.',
   repo: 'example/course', url: 'https://github.com/example/course/blob/main/lesson.md' }));
 
-async function setup(t) {
-  const webSessions = createWebSessions();
-  const tutor = createTutor({ retrieve: async () => sources, webSessions });
-  const server = createApp({ tutor, webSessions }).listen(0, '127.0.0.1');
+async function setup(t, { now, trustProxy } = {}) {
+  const webSessions = createWebSessions({ now });
+  const tutor = createTutor({ retrieve: async () => sources, webSessions,
+    progress: createProgress({ now: now && (() => new Date(now())) }) });
+  const whatsapp = { secret: 'test-webhook-secret', token: 'test-graph-token', phoneId: 'test-number' };
+  const sent = new Map();
+  const server = createApp({ tutor, webSessions, whatsapp, trustProxy, fetcher: async (_url, { body }) => {
+    const { to, text } = JSON.parse(body);
+    sent.get(to)(text.body);
+    return { ok: true };
+  } }).listen(0, '127.0.0.1');
   await once(server, 'listening'); t.after(() => server.close());
   const base = 'http://127.0.0.1:' + server.address().port;
-  async function browser() {
-    const response = await fetch(base + '/api/web/session');
-    const cookie = response.headers.get('set-cookie').split(';')[0];
-    return { cookie, state: await response.json(),
-      get: async () => (await fetch(base + '/api/web/session', { headers: { cookie } })).json(),
-      post: (route, body, headers = {}) => fetch(base + '/api/web/' + route, { method: 'POST', headers: { cookie, 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) }),
+  async function browser(headers = {}) {
+    const response = await fetch(base + '/api/web/session', { headers });
+    const initialCookie = response.headers.get('set-cookie');
+    let cookie = initialCookie.split(';')[0];
+    return { get cookie() { return cookie; }, initialCookie, state: await response.json(),
+      get: async () => (await fetch(base + '/api/web/session', { headers: { ...headers, cookie } })).json(),
+      post: async (route, body, extra = {}) => {
+        const result = await fetch(base + '/api/web/' + route, {
+          method: 'POST', headers: { cookie, origin: base, 'content-type': 'application/json', ...headers, ...extra },
+          body: JSON.stringify(body),
+        });
+        cookie = result.headers.get('set-cookie')?.split(';')[0] ?? cookie;
+        return result;
+      },
     };
   }
-  return { tutor, browser, base };
+  let messageId = 0;
+  async function sendWhatsApp(from, body) {
+    const message = { from, id: 'web-test-' + ++messageId, type: 'text', text: { body } };
+    const payload = JSON.stringify({ object: 'whatsapp_business_account', entry: [{ changes: [{
+      field: 'messages', value: { metadata: { phone_number_id: whatsapp.phoneId }, messages: [message] },
+    }] }] });
+    const reply = new Promise((resolve) => sent.set(from, resolve));
+    try {
+      const response = await fetch(base + '/webhook', { method: 'POST', body: payload, headers: {
+        'content-type': 'application/json',
+        'x-hub-signature-256': 'sha256=' + createHmac('sha256', whatsapp.secret).update(payload).digest('hex'),
+      } });
+      assert.equal(response.status, 200);
+      const timeout = AbortSignal.timeout(1000);
+      return await Promise.race([reply, once(timeout, 'abort').then(() => assert.fail('No WhatsApp reply'))]);
+    } finally { sent.delete(from); }
+  }
+  return { tutor, browser, base, sendWhatsApp };
 }
 
 test('browser identity persists and isolates profiles; quiz snapshots never reveal answers', async (t) => {
@@ -49,7 +82,7 @@ test('browser identity persists and isolates profiles; quiz snapshots never reve
 });
 
 test('one-time WhatsApp pairing continues the exact quiz, XP, and subsequent WhatsApp state', async (t) => {
-  const { tutor, browser } = await setup(t);
+  const { tutor, browser, base } = await setup(t);
   const id = 'whatsapp:123456789';
   await tutor.reply(id, 'learn rag');
   await tutor.reply(id, 'ready');
@@ -58,6 +91,7 @@ test('one-time WhatsApp pairing continues the exact quiz, XP, and subsequent Wha
   const [reply] = await tutor.reply(id, 'website');
   const code = reply.match(/code: ([A-F0-9]{10})/)[1];
   const web = await browser();
+  const originalCookie = web.cookie;
   assert.equal((await web.post('link', { code: '123456789' })).status, 400);
   const response = await web.post('link', { code });
   const linked = await response.json();
@@ -66,15 +100,19 @@ test('one-time WhatsApp pairing continues the exact quiz, XP, and subsequent Wha
   assert.equal(JSON.stringify(linked).includes('123456789'), false);
   assert.deepEqual(linked.quiz, before.quiz);
   assert.equal(linked.profile.xp, before.profile.xp);
+  assert.notEqual(web.cookie, originalCookie);
+  assert.equal((await (await fetch(base + '/api/web/session', { headers: { cookie: originalCookie } })).json()).linked, false);
   assert.equal((await (await browser()).post('link', { code })).status, 400);
-  await web.post('message', { message: 'B' });
+  assert.equal((await web.post('message', { message: 'B' })).headers.get('set-cookie'), null);
   assert.equal(tutor.state(id).quiz.at, 2);
   assert.equal(tutor.state(id).profile.xp, (await web.get()).profile.xp);
 });
 
-test('codes expire, replacement revokes older codes, and browser credentials are hashed on disk', () => {
+test('codes expire, replacement revokes older codes, and browser credentials are hashed on disk', (t) => {
   let now = 1000;
-  const path = join(mkdtempSync(join(tmpdir(), 'tutor-web-')), 'sessions.json');
+  const dir = mkdtempSync(join(tmpdir(), 'tutor-web-'));
+  const path = join(dir, 'sessions.json');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
   const store = createWebSessions({ path, now: () => now });
   const web = store.open();
   const first = store.issue('whatsapp:12345');
@@ -83,19 +121,92 @@ test('codes expire, replacement revokes older codes, and browser credentials are
   now += 600_001;
   assert.equal(store.link(web.token, second), false);
   const code = store.issue('whatsapp:12345');
-  assert.equal(store.link(web.token, code), true);
-  assert.equal(readFileSync(path, 'utf8').includes(web.token), false);
-  assert.equal(createWebSessions({ path }).open(web.token).id, 'whatsapp:12345');
+  const linked = store.link(web.token, code);
+  assert.equal(linked.linked, true);
+  assert.equal(readFileSync(path, 'utf8').includes(linked.token), false);
+  assert.equal(createWebSessions({ path }).open(linked.token).id, 'whatsapp:12345');
   assert.notEqual(store.open('guessed-token').id, 'whatsapp:12345');
 });
 
 test('web API rejects cross-origin writes, invalid messages, and repeated code guesses', async (t) => {
-  const { browser } = await setup(t); const web = await browser();
+  const { browser, base } = await setup(t); const web = await browser();
   assert.equal((await web.post('message', { message: 'menu' }, { origin: 'https://evil.example' })).status, 403);
+  assert.equal((await web.post('message', { message: 'menu' }, { origin: base.replace('http:', 'https:') })).status, 403);
+  assert.equal((await fetch(base + '/api/web/message', { method: 'POST', headers: { cookie: web.cookie } })).status, 403);
+  const preflight = await fetch(base + '/api/web/link', { method: 'OPTIONS', headers: {
+    origin: 'https://evil.example', 'access-control-request-method': 'POST', 'access-control-request-headers': 'content-type',
+  } });
+  assert.equal(preflight.status, 403);
+  assert.equal(preflight.headers.get('access-control-allow-origin'), null);
+  assert.equal(preflight.headers.get('set-cookie'), null);
   assert.equal((await web.post('message', { message: '' })).status, 400);
   assert.equal((await web.post('message', { message: 'x'.repeat(4097) })).status, 400);
   for (let i = 0; i < 5; i++) assert.equal((await web.post('link', { code: 'bad' })).status, 400);
   assert.equal((await web.post('link', { code: 'bad' })).status, 429);
+});
+
+test('an active WhatsApp lesson, XP, and a multi-day streak continue both ways through pairing', async (t) => {
+  let time = Date.parse('2026-12-12T12:00:00Z');
+  const { browser, sendWhatsApp } = await setup(t, { now: () => time });
+  const from = '123456789';
+  await sendWhatsApp(from, 'What is RAG?');
+  time += 86_400_000;
+  await sendWhatsApp(from, 'learn rag');
+  const web = await browser();
+  const code = (await sendWhatsApp(from, 'website')).match(/code: ([A-F0-9]{10})/)[1];
+  const paired = await (await web.post('link', { code })).json();
+  assert.equal(paired.lesson.topic, 'rag');
+  assert.equal(paired.profile.streak, 2);
+  const quiz = await (await web.post('message', { message: 'ready' })).json();
+  assert.equal(quiz.quiz.at, 0);
+  assert.equal(quiz.lesson, null);
+  assert.ok(quiz.profile.xp >= paired.profile.xp + 12);
+  assert.match(await sendWhatsApp(from, 'A'), /Correct!|Not quite/);
+  const after = await web.get();
+  assert.equal(after.quiz.at, 1);
+  assert.equal(after.profile.streak, 2);
+  assert.ok(after.profile.xp > quiz.profile.xp);
+  assert.match(await sendWhatsApp(from, 'profile'), new RegExp(after.profile.xp + ' total XP'));
+});
+
+test('WhatsApp caps new codes per sender without revoking the last code on throttling', async (t) => {
+  let time = 0;
+  const { browser, sendWhatsApp } = await setup(t, { now: () => time });
+  const from = '123456789';
+  const codePattern = /code: ([A-F0-9]{10})/;
+  assert.match(await sendWhatsApp(from, 'website'), codePattern);
+  assert.match(await sendWhatsApp(from, 'website'), codePattern);
+  const latest = (await sendWhatsApp(from, 'website')).match(codePattern)[1];
+  assert.match(await sendWhatsApp(from, 'website'), /Too many website codes/);
+  assert.match(await sendWhatsApp('987654321', 'website'), codePattern);
+  assert.equal((await (await browser()).post('link', { code: latest })).status, 200);
+  time += 60_000;
+  assert.match(await sendWhatsApp(from, 'website'), codePattern);
+});
+
+test('session cookies use Secure only for real or trusted HTTPS', async (t) => {
+  const direct = await setup(t);
+  const insecure = await direct.browser({ 'x-forwarded-proto': 'https' });
+  assert.match(insecure.initialCookie, /; Path=\/; .*; HttpOnly; SameSite=Lax$/);
+  assert.doesNotMatch(insecure.initialCookie, /; Secure/);
+  const proxy = await setup(t, { trustProxy: 'loopback' });
+  const secure = await proxy.browser({ 'x-forwarded-proto': 'https', origin: proxy.base.replace('http:', 'https:') });
+  assert.match(secure.initialCookie, /; HttpOnly; Secure; SameSite=Lax$/);
+  const code = (await proxy.sendWhatsApp('123456789', 'website')).match(/code: ([A-F0-9]{10})/)[1];
+  const paired = await secure.post('link', { code });
+  assert.equal(paired.status, 200);
+  assert.match(paired.headers.get('set-cookie'), /; HttpOnly; Secure; SameSite=Lax$/);
+});
+
+test('the website redemption budget also applies across client IPs', async (t) => {
+  const { base } = await setup(t, { trustProxy: 'loopback' });
+  const link = (ip) => fetch(base + '/api/web/link', { method: 'POST', headers: {
+    origin: base, 'x-forwarded-for': ip, 'content-type': 'application/json',
+  }, body: '{}' });
+  for (let n = 1; n <= 100; n++) assert.equal((await link('192.0.2.' + n)).status, 400);
+  const blocked = await link('192.0.2.101');
+  assert.equal(blocked.status, 429);
+  assert.equal(blocked.headers.get('set-cookie'), null);
 });
 
 test('daily snapshot rolls over without awarding XP or carrying stale task counters', () => {
