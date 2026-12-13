@@ -127,6 +127,7 @@ function append(text, kind = '', remember = true) {
 async function api(path, body) {
   const response = await fetch('./api/web/' + path, { method: body ? 'POST' : 'GET', headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(90_000) });
   const data = await response.json();
+  if (response.status === 409 && data.profile) render(data);
   if (!response.ok) throw new Error(data.error || 'The tutor could not connect. Try again.');
   return data;
 }
@@ -148,7 +149,7 @@ async function send(message) {
   const pending = append('Connecting the dots…', 'pending', false);
   revealMessage(pending);
   try {
-    const data = await api('message', { message });
+    const data = await api('message', { message, expectedRevision: state?.revision ?? null });
     pending.remove();
     const replies = data.replies.map((reply) => append(reply));
     render(data);
@@ -194,6 +195,11 @@ document.addEventListener('click', (event) => {
   if (button.hasAttribute('data-connect')) { $('#connect-status').textContent = ''; $('#connect-dialog').showModal(); }
   if (button.dataset.task) {
     if (button.dataset.task === 'questions') { view('tutor'); $('#message').focus(); }
+    else if (state?.quiz) view('tutor');
+    else if (state?.lesson) {
+      if (button.dataset.task === 'lessons') view('tutor');
+      else void send('ready');
+    }
     else void send(button.dataset.task === 'lessons' ? 'learn rag' : 'quiz rag');
   }
   if (button.id === 'show-lesson' && state?.lesson) {
