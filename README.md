@@ -49,7 +49,7 @@ Ingestion reuses cached revisions; move the ignored `.cache/repos/` directory as
 
 ## Preview hosting
 
-Install with `npm ci`, generate `data/index.json` using `npm run ingest` during setup (or supply the prebuilt index through the deployment runtime), and start with `npm start`. The server listens on the platform's `PORT` and defaults to `0.0.0.0:3000`; `/healthz` checks server availability. Set `GEMINI_API_KEY` through secret management, not in the repository. Keep preview access restricted to intended testers to protect API quota. Active lessons, quizzes, and the session score are in memory and clear on restart.
+Install with `npm ci`, generate `data/index.json` using `npm run ingest` during setup (or supply the prebuilt index through the deployment runtime), and start with `npm start`. The server listens on the platform's `PORT` and defaults to `0.0.0.0:3000`; `/healthz` checks server availability. Set `GEMINI_API_KEY` through secret management, not in the repository. For public WhatsApp deployments, set `SIMULATOR_ENABLED=false` to disable `/api/simulate` and the web simulator so anonymous traffic cannot exhaust Gemini quota. When enabled, `/api/simulate` is rate-limited by default to 20 requests/minute per IP (`SIMULATOR_RATE_LIMIT_MAX`, `SIMULATOR_RATE_LIMIT_WINDOW_MS`) and 120 requests/minute globally (`SIMULATOR_GLOBAL_RATE_LIMIT_MAX`); only set `TRUST_PROXY` (e.g. `loopback`, the proxy's address/subnet, or `1` when the origin is unreachable directly) behind a trusted reverse proxy so direct callers cannot spoof `X-Forwarded-For`. Active lessons, quizzes, and the session score are in memory and clear on restart.
 
 ## Meta WhatsApp Cloud API
 

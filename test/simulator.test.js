@@ -58,3 +58,25 @@ test('simulator displays replies and keeps its session in memory when storage is
   await tab.send('A');
   assert.ok(tab.requests[1].sessionId);
 });
+
+test('simulator surfaces rate-limit and disabled error messages from the server', async () => {
+  const messages = [];
+  const node = () => ({ append() {}, remove() {}, addEventListener() {} });
+  const document = {
+    querySelector: (selector) => selector === '#messages' ? { append: (element) => messages.push(element) } : node(),
+    querySelectorAll: () => [],
+    createElement: node,
+    createTextNode: (text) => text,
+  };
+  const send = runInNewContext(script + '\nreply', {
+    document,
+    sessionStorage: { getItem() {}, setItem() {} },
+    localStorage: { getItem() {}, setItem() {} },
+    async fetch() {
+      return { status: 429, ok: false, json: async () => ({ error: 'Too many simulator requests. Please wait a moment and try again.' }) };
+    },
+  });
+  await send('menu');
+  const errorBubble = messages.find(({ className }) => className === 'bubble error');
+  assert.equal(errorBubble?.textContent, 'Too many simulator requests. Please wait a moment and try again.');
+});
