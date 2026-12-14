@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { topics } from './courses.js';
 import { createProgress } from './progress.js';
 import { hasQuerySupport } from './retrieval.js';
@@ -12,6 +13,7 @@ const menu = [
   '• score — view your progress in this session',
   '• level / profile — see XP, rank, and daily streak',
   '• daily — see today’s tasks and XP rewards',
+  '• website — get a private code to continue on the website',
   '• reset — clear progress and start over',
 ].join('\n');
 const noSources = 'I couldn’t find supporting material in the curated courses. Try a more specific AI engineering question or type topics.';
@@ -63,10 +65,19 @@ function questionText(quiz) {
 const validText = (value, max) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
 const validRef = (value, sources) => Number.isInteger(value) && value >= 1 && value <= sources.length;
 const isLayout = ({ text }) => /^\s*<table\b/i.test(text);
+function activityRevision(session) {
+  const { quiz, lesson } = session ?? {};
+  const activity = quiz ? {
+    topic: quiz.topic, at: quiz.at, question: quiz.questions[quiz.at].question, options: quiz.questions[quiz.at].options,
+  } : lesson ? { topic: lesson.topic, text: lesson.text, completed: Boolean(lesson.completed) } : null;
+  return activity ? createHash('sha256').update(JSON.stringify(activity)).digest('hex') : null;
+}
 
-export function createTutor({ retrieve, ai, maxSessions = 2000, progress = createProgress() }) {
+export function createTutor({ retrieve, ai, maxSessions = 2000, progress = createProgress(), webSessions }) {
   const whatsappSessions = new Map();
   const simulatorSessions = new Map();
+  const browserSessions = new Map();
+  const sessionsFor = (id) => id.startsWith('simulator:') ? simulatorSessions : id.startsWith('web:') ? browserSessions : whatsappSessions;
   const queues = new Map();
 
   async function generate(prompt, input, sources, schema) {
@@ -148,7 +159,7 @@ export function createTutor({ retrieve, ai, maxSessions = 2000, progress = creat
   }
 
   async function handle(id, text, award) {
-    const sessions = id.startsWith('simulator:') ? simulatorSessions : whatsappSessions;
+    const sessions = sessionsFor(id);
     let session = sessions.get(id);
     if (!session) {
       if (sessions.size >= maxSessions) sessions.delete(sessions.keys().next().value);
@@ -158,6 +169,10 @@ export function createTutor({ retrieve, ai, maxSessions = 2000, progress = creat
     sessions.set(id, session);
 
     const command = text.trim().toLowerCase();
+    if (command === 'website' && id.startsWith('whatsapp:') && webSessions) {
+      return ['Continue on the companion website. Choose “Connect WhatsApp” and enter this private one-time code: ' +
+        webSessions.issue(id) + '\n\nExpires in 10 minutes. Do not share it: it gives access to your learning profile.'];
+    }
     if (['menu', 'help', 'hi', 'hello', 'start'].includes(command)) return [menu];
     if (command === 'topics') return ['*Course topics*\n\n' + Object.entries(topics)
       .map(([slug, title]) => '• ' + slug + ' — ' + title).join('\n') +
@@ -190,7 +205,7 @@ export function createTutor({ retrieve, ai, maxSessions = 2000, progress = creat
       if (match[1] === 'quiz') return [await startQuiz(session, topic, sources)];
       const lesson = await writeAnswer({ topic: topics[topic] }, sources, true);
       session.quiz = null;
-      session.lesson = { topic, sources: lesson.sources };
+      session.lesson = { topic, sources: lesson.sources, text: lesson.text };
       return ['*Mini lesson: ' + topics[topic] + '*\n\n' + lesson.text +
         '\n\nReply *ready* to take the quiz on this lesson.'];
     }
@@ -203,8 +218,23 @@ export function createTutor({ retrieve, ai, maxSessions = 2000, progress = creat
   }
 
   return {
-    reply(id, text) {
+    state(id) {
+      const session = sessionsFor(id).get(id);
+      const quiz = session?.quiz;
+      return {
+        revision: activityRevision(session),
+        profile: progress.snapshot(id), topics,
+        score: { answered: session?.answered ?? 0, correct: session?.correct ?? 0, completed: session?.completed ?? 0 },
+        lesson: session?.lesson ? { topic: session.lesson.topic, text: session.lesson.text } : null,
+        quiz: quiz ? { topic: quiz.topic, at: quiz.at, total: quiz.questions.length,
+          question: quiz.questions[quiz.at].question, options: quiz.questions[quiz.at].options } : null,
+      };
+    },
+    reply(id, text, { expectedRevision } = {}) {
       const pending = (queues.get(id) ?? Promise.resolve()).catch(() => {}).then(async () => {
+        if (expectedRevision !== undefined && expectedRevision !== activityRevision(sessionsFor(id).get(id))) {
+          throw Object.assign(new Error('Your lesson or quiz changed in another tab or WhatsApp. Review your current activity and try again.'), { status: 409 });
+        }
         const rewards = [progress.record(id)];
         const replies = await handle(id, text, (...events) => rewards.push(progress.record(id, events)));
         const summary = rewards.filter(Boolean).join('\n');
