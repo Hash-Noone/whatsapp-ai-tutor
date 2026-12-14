@@ -221,7 +221,7 @@ test('a pending lesson asks for ready on letters and quiz <same topic> takes the
   await reply('student', 'learn rag');
   assert.deepEqual(await reply('student', 'B'), ['Reply *ready* to start the RAG & production LLM apps quiz first.']);
   const [question] = await reply('student', 'quiz rag');
-  assert.match(question, /^\*RAG & production LLM apps · Question 1\/3[\s\S]*\+12 XP/);
+  assert.match(question, /^\*RAG & production LLM apps · Question 1\/3[\s\S]*\+\d+ XP\*\nDaily task complete: Finish 1 lesson/);
   await reply('student', 'learn rag');
   assert.doesNotMatch((await reply('student', 'quiz agents'))[0], /You left|XP/);
 });
