@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#075e54">
+  <title>AI Tutor</title>
+  <link rel="manifest" href="./manifest.webmanifest" crossorigin="use-credentials">
+  <link rel="icon" href="./icon-192.png" type="image/png">
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./simulator.js" defer></script>
+</head>
+<body>
+  <main class="chat" aria-label="AI Tutor simulator">
+    <header class="header">
+      <img src="./icon-192.png" alt="" width="46" height="46">
+      <div><h1>AI Tutor</h1><p>AI engineering · WhatsApp simulator</p></div>
+    </header>
+    <section id="messages" class="messages" role="log" aria-label="Conversation" tabindex="0">
+      <div class="date">PRACTICE CHAT</div>
+      <article class="bubble">
+        <strong>Ready to level up your AI engineering skills?</strong><br>
+        Ask a question for a sourced answer, read a mini lesson and take the quiz, or go straight to a test.
+      </article>
+    </section>
+    <footer>
+      <nav class="actions" aria-label="Suggested messages">
+        <button type="button" data-message="What is RAG?">Ask about RAG</button>
+        <button type="button" data-message="learn rag">Learn RAG</button>
+        <button type="button" data-message="quiz agents">Quiz me on agents</button>
+        <button type="button" data-message="topics">Topics</button>
+        <button type="button" data-message="score">Score</button>
+        <button type="button" data-message="level">Level</button>
+        <button type="button" data-message="daily">Daily tasks</button>
+      </nav>
+      <form id="composer">
+        <label class="sr-only" for="message">Message</label>
+        <input id="message" autocomplete="off" maxlength="4096" placeholder="Type a message" required>
+        <button id="send" type="submit">Send</button>
+      </form>
+      <p id="status" class="sr-only" role="status"></p>
+    </footer>
+  </main>
+</body>
+</html>
