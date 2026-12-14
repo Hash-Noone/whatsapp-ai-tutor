@@ -5,6 +5,7 @@ import { get } from 'node:http';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runInNewContext } from 'node:vm';
 import { createApp } from '../src/app.js';
 import { createTutor } from '../src/tutor.js';
 import { createWebSessions } from '../src/web-sessions.js';
@@ -13,6 +14,79 @@ import { createProgress } from '../src/progress.js';
 const sources = Array.from({ length: 4 }, (_, i) => ({ topic: 'rag', title: 'Retrieval ' + i,
   text: ['Retrieval', 'Documents', 'Embeddings', 'Generation'][i] + ' connects a language model to relevant knowledge from a trusted collection of documents. Use the resulting context to ground the response.',
   repo: 'example/course', url: 'https://github.com/example/course/blob/main/lesson.md' }));
+
+const website = readFileSync(new URL('../public/website.js', import.meta.url), 'utf8');
+
+async function openStudio() {
+  const nodes = new Map();
+  const node = () => ({
+    events: {},
+    append() {},
+    addEventListener(name, handler) { this.events[name] = handler; },
+    getBoundingClientRect: () => ({ top: 0 }),
+  });
+  const select = (selector) => {
+    if (!nodes.has(selector)) nodes.set(selector, node());
+    return nodes.get(selector);
+  };
+  const media = node();
+  const document = { querySelector: select, querySelectorAll: () => [], createElement: node, createTextNode: (text) => text, addEventListener() {} };
+  const studio = await runInNewContext(`(async () => {${website}\nreturn {showReplies, view}; })()`, {
+    document, matchMedia: () => media, window: { scrollTo() {} },
+    sessionStorage: { getItem: () => null, setItem() {} },
+    fetch: async () => { throw new Error('Offline in unit test'); },
+  });
+  return { select, media, document, ...studio };
+}
+
+test('companion composer sends on Enter but not on Shift+Enter or IME confirmation', async () => {
+  const { select } = await openStudio();
+  let submitted = 0;
+  select('#composer').requestSubmit = () => { submitted++; };
+  const keydown = select('#message').events.keydown;
+  for (const options of [{ shiftKey: true }, { isComposing: true }, { keyCode: 229 }]) {
+    keydown({ key: 'Enter', ...options, preventDefault: () => assert.fail('Did not leave the key alone') });
+  }
+  assert.equal(submitted, 0);
+  let prevented = false;
+  keydown({ key: 'Enter', preventDefault: () => { prevented = true; } });
+  assert.equal(submitted, 1);
+  assert.equal(prevented, true);
+});
+
+test('companion scrolls to the start of a long reply and to the bottom for a short reply', async () => {
+  const { select, showReplies } = await openStudio();
+  const log = select('#messages');
+  let bubbleTop = 40;
+  let target;
+  Object.assign(log, {
+    scrollTop: 200, scrollHeight: 800, clientHeight: 300,
+    getBoundingClientRect: () => ({ top: 20 }),
+    append(bubble) { bubble.getBoundingClientRect = () => ({ top: bubbleTop }); },
+    scrollTo({ top }) { target = top; },
+  });
+  showReplies(['Long reply', 'Next bubble']);
+  assert.equal(target, 220);
+  bubbleTop = 400;
+  showReplies(['Short reply']);
+  assert.equal(target, 500);
+});
+
+test('an open composer is brought into view when the mobile layout gets short', async () => {
+  const { select, media, document, view } = await openStudio();
+  let aligned = 0;
+  select('.conversation-card').scrollIntoView = () => { aligned++; };
+  view('tutor');
+  document.activeElement = select('#message');
+  media.events.change();
+  assert.equal(aligned, 0);
+  media.matches = true;
+  media.events.change();
+  assert.equal(aligned, 1);
+  document.activeElement = select('#studio-topic');
+  media.events.change();
+  assert.equal(aligned, 1);
+});
 
 async function setup(t, sessionOptions) {
   const webSessions = createWebSessions(sessionOptions);

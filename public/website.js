@@ -1,4 +1,5 @@
 const $ = (selector) => document.querySelector(selector);
+const shortStudio = matchMedia('(max-width:700px) and (max-height:500px)');
 const escape = (value) => String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const catalog = {
   rag: ['Retrieval & RAG', 'Give your models the right knowledge, at the right time.', '⌘'],
@@ -87,7 +88,7 @@ function render(data) {
   }
 }
 
-function append(text, kind = '', remember = true) {
+function append(text, kind = '', remember = true, scroll = true) {
   const bubble = document.createElement('article');
   bubble.className = 'bubble ' + kind;
   const label = document.createElement('span');
@@ -103,9 +104,23 @@ function append(text, kind = '', remember = true) {
     } else bubble.append(document.createTextNode(part));
   }
   $('#messages').append(bubble);
-  $('#messages').scrollTop = $('#messages').scrollHeight;
+  if (scroll) $('#messages').scrollTop = $('#messages').scrollHeight;
   if (remember && kind !== 'pending') { transcript.push({ text, kind }); transcript = transcript.slice(-40); saveChat(); }
   return bubble;
+}
+
+function showReplies(replies) {
+  const messages = $('#messages');
+  const bubbles = replies.map((reply) => append(reply, '', true, false));
+  if (!bubbles.length) return;
+  const start = messages.scrollTop + bubbles[0].getBoundingClientRect().top - messages.getBoundingClientRect().top;
+  messages.scrollTo({ top: Math.min(start, messages.scrollHeight - messages.clientHeight), behavior: 'instant' });
+}
+
+function fitShortStudio() {
+  if (shortStudio.matches && currentView === 'tutor') {
+    $('.conversation-card').scrollIntoView({ block: 'start', behavior: 'instant' });
+  }
 }
 
 async function api(path, body) {
@@ -127,14 +142,15 @@ async function send(message) {
   if (busy || !message.trim()) return;
   view('tutor');
   setBusy(true);
+  fitShortStudio();
   append(message, 'mine');
   const pending = append('Connecting the dots…', 'pending', false);
   try {
     const data = await api('message', { message, expectedRevision: state?.revision ?? null });
     pending.remove();
-    for (const reply of data.replies) append(reply);
+    showReplies(data.replies);
     render(data);
-    if (data.quiz && matchMedia('(max-width:700px)').matches) $('#active-activity').scrollIntoView({ block: 'start', behavior: 'smooth' });
+    if (data.quiz && !shortStudio.matches && matchMedia('(max-width:700px)').matches) $('#active-activity').scrollIntoView({ block: 'start', behavior: 'smooth' });
   } catch (error) {
     pending.remove();
     append(error.message || 'Could not connect. Please try your message again.', 'error');
@@ -145,7 +161,7 @@ async function send(message) {
 async function refresh(restore = false) {
   try {
     const data = await api('session'); render(data);
-    if (restore && !transcript.length && data.lesson?.text) append('*Your current lesson*\n\n' + data.lesson.text);
+    if (restore && !transcript.length && data.lesson?.text) showReplies(['*Your current lesson*\n\n' + data.lesson.text]);
   } catch (error) {
     $('#connection-error').textContent = 'Could not load your progress. Select Refresh in the tutor to reconnect. ' + error.message;
     $('#connection-error').hidden = false;
@@ -167,7 +183,7 @@ document.addEventListener('click', (event) => {
     }
     else void send(button.dataset.task === 'lessons' ? 'learn rag' : 'quiz rag');
   }
-  if (button.id === 'show-lesson' && state?.lesson) { append('*Your current lesson*\n\n' + state.lesson.text); $('#messages').scrollIntoView({ block: 'center' }); }
+  if (button.id === 'show-lesson' && state?.lesson) { showReplies(['*Your current lesson*\n\n' + state.lesson.text]); $('#messages').scrollIntoView({ block: 'center' }); }
 });
 $('#continue-button').addEventListener('click', () => {
   if (state?.lesson || state?.quiz) view('tutor'); else void send('learn rag');
@@ -183,8 +199,10 @@ $('#composer').addEventListener('submit', (event) => {
   void send(message);
 });
 $('#message').addEventListener('keydown', (event) => {
-  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); $('#composer').requestSubmit(); }
+  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) { event.preventDefault(); $('#composer').requestSubmit(); }
 });
+$('#message').addEventListener('focus', fitShortStudio);
+shortStudio.addEventListener('change', () => { if (document.activeElement === $('#message')) fitShortStudio(); });
 $('#close-connect').addEventListener('click', () => $('#connect-dialog').close());
 $('#connect-form').addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -195,7 +213,7 @@ $('#connect-form').addEventListener('submit', async (event) => {
     transcript = []; saveChat();
     $('#messages').replaceChildren();
     append('Your WhatsApp learning is connected. Your XP, streak, and active lesson or quiz are now shared.');
-    if (data.lesson?.text) append('*Your current lesson*\n\n' + data.lesson.text);
+    if (data.lesson?.text) showReplies(['*Your current lesson*\n\n' + data.lesson.text]);
     render(data); $('#connect-code').value = ''; $('#connect-dialog').close(); view('tutor');
   } catch (error) { $('#connect-status').textContent = error.message; }
   finally { $('#connect-submit').disabled = false; }
