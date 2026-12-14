@@ -30,13 +30,14 @@ async function openStudio() {
     return nodes.get(selector);
   };
   const media = node();
+  const mobile = node();
   const document = { querySelector: select, querySelectorAll: () => [], createElement: node, createTextNode: (text) => text, addEventListener() {} };
-  const studio = await runInNewContext(`(async () => {${website}\nreturn {showReplies, view}; })()`, {
-    document, matchMedia: () => media, window: { scrollTo() {} },
+  const studio = await runInNewContext(`(async () => {${website}\nreturn {showReplies, view, revealQuiz}; })()`, {
+    document, matchMedia: (query) => query.includes('max-height') ? media : mobile, window: { scrollTo() {} },
     sessionStorage: { getItem: () => null, setItem() {} },
     fetch: async () => { throw new Error('Offline in unit test'); },
   });
-  return { select, media, document, ...studio };
+  return { select, media, mobile, document, ...studio };
 }
 
 test('companion composer sends on Enter but not on Shift+Enter or IME confirmation', async () => {
@@ -86,6 +87,25 @@ test('an open composer is brought into view when the mobile layout gets short', 
   document.activeElement = select('#studio-topic');
   media.events.change();
   assert.equal(aligned, 1);
+});
+
+test('mobile quiz choices are revealed unless the short layout is in use for typing', async () => {
+  const { select, media, mobile, document, revealQuiz } = await openStudio();
+  let revealed = 0;
+  select('#active-activity').scrollIntoView = () => { revealed++; };
+  revealQuiz();
+  assert.equal(revealed, 0);
+  mobile.matches = true;
+  media.matches = true;
+  document.activeElement = select('#message');
+  revealQuiz();
+  assert.equal(revealed, 0);
+  document.activeElement = select('.quiz-option');
+  revealQuiz();
+  assert.equal(revealed, 1);
+  media.matches = false;
+  revealQuiz();
+  assert.equal(revealed, 2);
 });
 
 async function setup(t, sessionOptions) {

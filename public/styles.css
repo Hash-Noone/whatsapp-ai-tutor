@@ -15,4 +15,9 @@
   #composer{padding-block:5px}
   #message{font-size:16px;max-height:48px}
   .composer-note{padding-block:4px}
+  .activity-card:has(.quiz-options){padding:10px}
+  .activity-card:has(.quiz-options) h2{margin-bottom:3px}
+  .activity-card .question{max-height:22dvh;overflow-y:auto;margin:5px 0}
+  .quiz-options{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin-top:5px}
+  .quiz-option{min-height:36px;padding:4px 8px}
 }

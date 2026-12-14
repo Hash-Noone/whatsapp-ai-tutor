@@ -123,6 +123,13 @@ function fitShortStudio() {
   }
 }
 
+function revealQuiz() {
+  if (shortStudio.matches && document.activeElement === $('#message')) return;
+  if (matchMedia('(max-width:700px)').matches) {
+    $('#active-activity').scrollIntoView({ block: 'start', behavior: shortStudio.matches ? 'instant' : 'smooth' });
+  }
+}
+
 async function api(path, body) {
   const response = await fetch('./api/web/' + path, { method: body ? 'POST' : 'GET', headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(90_000) });
   const data = await response.json();
@@ -150,7 +157,7 @@ async function send(message) {
     pending.remove();
     showReplies(data.replies);
     render(data);
-    if (data.quiz && !shortStudio.matches && matchMedia('(max-width:700px)').matches) $('#active-activity').scrollIntoView({ block: 'start', behavior: 'smooth' });
+    if (data.quiz) revealQuiz();
   } catch (error) {
     pending.remove();
     append(error.message || 'Could not connect. Please try your message again.', 'error');
