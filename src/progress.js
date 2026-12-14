@@ -109,6 +109,22 @@ export function createProgress({ path, timeZone = 'Africa/Lagos', now = () => ne
 
   return {
     record,
+    snapshot(id) {
+      const day = today();
+      const user = users.get(id) ?? { xp: 0, streak: 0, counts: {}, day: null };
+      const level = currentLevel(user.xp);
+      const next = levels[level + 1];
+      return {
+        xp: user.xp, level: level + 1, rank: levels[level].name,
+        levelXp: levels[level].xp, nextLevelXp: next?.xp ?? null,
+        nextRank: next?.name ?? null,
+        streak: user.day >= day - 1 ? user.streak : 0,
+        timeZone, levels,
+        tasks: dailyGoals(day).map((goal) => ({ ...goal,
+          count: Math.min(user.day === day ? user.counts[goal.key] ?? 0 : 0, goal.target),
+        })),
+      };
+    },
     profile(id) {
       const { xp, streak } = users.get(id);
       const level = currentLevel(xp);
