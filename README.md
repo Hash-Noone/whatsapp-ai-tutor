@@ -38,7 +38,7 @@ Without Gemini, Q&A and lessons show cited course extracts and quizzes use fill-
 
 ## Course curation
 
-The English path allowlists and topic labels live in [src/courses.js](src/courses.js). Ingestion uses shallow partial Git clones under `.cache/repos/`; it reads matching Markdown/MDX or notebook Markdown cells without executing notebook code, then balances lesson chunks across files. Citations link to the source file at the ingested Git revision. Original materials remain with their respective projects.
+The English path allowlists and topic labels live in [src/courses.js](src/courses.js). Ingestion uses shallow partial Git clones under `.cache/repos/`; it reads matching Markdown/MDX or notebook Markdown cells without executing notebook code, then balances lesson chunks across files. Citations link to the section’s source line at the ingested Git revision (or the first line of the excerpt if it has no heading). Regenerate older indexes with `npm run ingest` to add these line anchors. Original materials remain with their respective projects.
 
 | Topic command | Curated source |
 | --- | --- |

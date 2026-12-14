@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { lessonText, chunkLesson } from '../src/chunks.js';
+import { lessonText, chunkLesson, citedChunks } from '../src/chunks.js';
 import { courses } from '../src/courses.js';
+import { embeddingVersion } from '../src/gemini.js';
 import { createRetriever } from '../src/retrieval.js';
 import { createTutor } from '../src/tutor.js';
 import { splitMessage } from '../src/whatsapp.js';
@@ -71,6 +72,42 @@ test('MDX module imports are removed while fenced example imports are preserved'
   ].join('\n'));
 });
 
+test('citation URLs preserve original section lines through Markdown and MDX cleanup', () => {
+  const url = 'https://github.com/owner/course/blob/rev/guide.mdx';
+  const raw = [
+    '---', 'title: Guide', '---', 'import Diagram from "./Diagram"',
+    '<!-- hidden', 'metadata -->',
+    'Introductory text for material with no heading.',
+    '## Attention[[attention]]',
+    'Attention helps a model decide which tokens are relevant.',
+    '~~~~', '~~~', '## Not a heading inside this example', '~~~~',
+    '## Attention',
+    'A repeated heading still points to its own section.',
+  ].join('\n');
+  assert.deepEqual(citedChunks('guide.mdx', raw, 'Guide', url).map(({ title, url }) => [title, url]), [
+    ['Guide', url + '?plain=1#L7'],
+    ['Attention', url + '?plain=1#L8'],
+    ['Attention', url + '?plain=1#L14'],
+  ]);
+});
+
+test('notebook citations map headings back to original JSON source lines, not cell outputs', () => {
+  const url = 'https://github.com/owner/course/blob/rev/course.ipynb';
+  const raw = JSON.stringify({ cells: [
+    { cell_type: 'code', source: ['## Shared heading'], outputs: [{ text: '## Shared heading' }] },
+    { metadata: { source: '## Shared heading' }, cell_type: 'markdown',
+      source: ['## Shared heading\n', 'This is the Markdown passage used by the tutor.\n'] },
+    { cell_type: 'markdown', source: '## Another heading\nA Markdown cell can also store its content as a single string.' },
+  ] }, null, 2);
+  const lines = raw.split('\n');
+  assert.deepEqual(citedChunks('course.ipynb', raw, 'Course', url).map(({ title, url }) => [
+    title, lines[Number(url.split('#L')[1]) - 1]?.trim(),
+  ]), [
+    ['Shared heading', JSON.stringify('## Shared heading\n') + ','],
+    ['Another heading', '"source": ' + JSON.stringify('## Another heading\nA Markdown cell can also store its content as a single string.')],
+  ]);
+});
+
 test('keyword retrieval ranks terms, filters topics, and returns no unrelated matches', async () => {
   const retrieve = createRetriever({ chunks: [
     ...sources, { ...sources[0], topic: 'agents', text: 'An agent planning and tool-use loop.' },
@@ -80,6 +117,33 @@ test('keyword retrieval ranks terms, filters topics, and returns no unrelated ma
   assert.deepEqual(await retrieve('Croissant'), []);
   const oneFile = createRetriever({ chunks: sources.map((source) => ({ ...source, url: sources[0].url })) });
   assert.equal((await oneFile('evaluation', 'rag')).length, 3);
+});
+
+test('ranked Q&A keeps file diversity across section anchors and skips vague and emoji-only questions', async () => {
+  const chunks = Array.from({ length: 4 }, (_, i) => ({
+    ...sources[0], url: sources[0].url + '?plain=1#L' + (i + 1),
+  }));
+  let embedded = 0;
+  const ai = { async embedQuery() { embedded++; return []; } };
+  const retrieve = createRetriever({ chunks });
+  assert.equal((await retrieve('retrieval')).length, 2);
+  assert.equal((await retrieve('retrieval', 'rag')).length, 4);
+  const hybrid = createRetriever({ chunks, embeddingVersion }, ai);
+  assert.deepEqual(await hybrid('How does it work?'), []);
+  assert.deepEqual(await hybrid('🤔'), []);
+  assert.equal(embedded, 0);
+});
+
+test('document headings make generic subsections discoverable for specific questions', async () => {
+  const url = 'https://github.com/owner/course/blob/rev/chatbot.md';
+  const [goals] = citedChunks('chatbot.md', [
+    '# Chatbot with message summarization',
+    '## Goals',
+    'Use a running summary to compress the conversation instead of discarding older messages.',
+  ].join('\n'), 'Chatbot', url);
+  const simple = { title: 'Chatbot demo', text: 'Choose any message to display in the chat history.', url: url + '-demo' };
+  const retrieve = createRetriever({ chunks: [simple, goals] });
+  assert.equal((await retrieve('How does summarizing messages help a chatbot?'))[0]?.title, 'Goals');
 });
 
 test('lesson starts a supported quiz, direct quiz skips lesson, correct option is graded and state is separate', async () => {
@@ -120,6 +184,75 @@ test('offline tutor cites extracts and offers a first question without Gemini', 
   const { reply } = createTutor({ retrieve: async () => sources });
   assert.match((await reply('student', 'What is RAG?'))[0], /From the curated courses/);
   assert.match((await reply('student', 'quiz rag'))[0], /Which term completes this course excerpt/);
+});
+
+test('offline Q&A does not cite passages supported only by a generic word or a different model version', async () => {
+  const source = {
+    ...sources[0], title: 'GPT-4', text: 'This recipe uses an AI model, GPT-4, with a large context window.',
+  };
+  const { reply } = createTutor({ retrieve: async () => [source] });
+  assert.match((await reply('learner', 'What is the context window for GPT-4?'))[0], /\*Sources\*/);
+  for (const question of ['What is the recipe for sourdough bread?', 'What is the context window for GPT-12?']) {
+    const [answer] = await reply('learner', question);
+    assert.match(answer, /couldn’t find supporting material/);
+    assert.doesNotMatch(answer, /\*Sources\*/);
+  }
+});
+
+test('offline Q&A requires the exact dotted model version in its source', async () => {
+  const base = { ...sources[0], title: 'GPT-4', text: 'GPT-4 has a large context window.' };
+  const versioned = { ...sources[1], title: 'GPT-4.7', text: 'GPT-4.7 has a large context window.' };
+  const question = 'What is the context window for GPT-4.7?';
+  const { reply } = createTutor({ retrieve: createRetriever({ chunks: [base, versioned] }) });
+  const [answer] = await reply('learner', question);
+  assert(answer.includes(versioned.url));
+  assert(!answer.includes(base.url));
+  const { reply: replyWithoutVersion } = createTutor({ retrieve: createRetriever({ chunks: [base] }) });
+  assert.match((await replyWithoutVersion('learner', question))[0], /couldn’t find supporting material/);
+});
+
+test('offline Q&A recognizes a paraphrase for RAG without relaxing the evidence threshold', async () => {
+  const grounding = {
+    ...sources[0], title: 'Retrieval Augmented Generation (RAG)',
+    text: 'Grounding answers in retrieved context helps mitigate the problem of hallucination.',
+  };
+  const general = {
+    ...sources[1], title: 'Streaming chatbots',
+    text: 'Streaming responses reduces latency and improves the chatbot experience.',
+  };
+  const { reply } = createTutor({ retrieve: createRetriever({ chunks: [general, grounding] }) });
+  const [answer] = await reply('learner', 'How do retrieval and generation reduce chatbot hallucinations?');
+  assert(answer.includes(grounding.url));
+  assert(!answer.includes(general.url));
+});
+
+test('offline Q&A finds passages comparing retrieval and generation as separate stages', async () => {
+  const stages = {
+    ...sources[0], title: 'Retrieval plus generation',
+    text: 'Generation is the LLM producing text, and retrieval is search. We retrieve relevant documents and use them to augment what the LLM generates.',
+  };
+  const imageGeneration = {
+    ...sources[1], title: 'Image generation', text: 'Learn how image generation models differ in capability and quality.',
+  };
+  const { reply } = createTutor({ retrieve: createRetriever({ chunks: [stages, imageGeneration] }) });
+  const [answer] = await reply('learner', 'How do retrieval and generation differ?');
+  assert.match(answer, /Generation is the LLM producing text, and retrieval is search/);
+  assert(answer.includes(stages.url));
+  assert(!answer.includes(imageGeneration.url));
+});
+
+test('generated Q&A rejects out-of-range references, uncited paragraphs and model-supplied links', async () => {
+  for (const text of [
+    'Retrieval uses a corpus. [10]',
+    'Retrieval uses a corpus. [1]\n\nHere is an unsupported bonus claim.',
+    'Retrieval uses a corpus. [1] https://github.com/fake/repo',
+  ]) {
+    const ai = { async generate() { return { text }; } };
+    const { reply } = createTutor({ ai, retrieve: async () => sources });
+    const [answer] = await reply('learner', 'What is RAG?');
+    assert.match(answer, /From the curated courses/);
+    assert.doesNotMatch(answer, /bonus claim|github\.com\/fake|\[10\]/);
+  }
 });
 
 test('an invalid short quiz reply repeats the active question without retrieval, XP, or grading', async () => {

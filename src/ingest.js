@@ -4,7 +4,7 @@ import { mkdirSync, existsSync, writeFileSync, renameSync } from 'node:fs';
 import { join, basename, extname } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { courses } from './courses.js';
-import { lessonText, chunkLesson } from './chunks.js';
+import { citedChunks } from './chunks.js';
 import { gemini, embeddingVersion } from './gemini.js';
 
 const cache = '.cache/repos';
@@ -28,7 +28,7 @@ function git(args) {
   return execFileSync('git', args, { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
 }
 
-function curate([repo, topic, include]) {
+function curate([repo, topic, include, budget = 40]) {
   const dir = join(cache, repo.replace('/', '--'));
   if (!existsSync(join(dir, '.git'))) {
     git(['clone', '--depth', '1', '--filter=blob:none', '--no-checkout', 'https://github.com/' + repo + '.git', dir]);
@@ -40,11 +40,10 @@ function curate([repo, topic, include]) {
     const raw = run('show', revision + ':' + path);
     const title = basename(path, extname(path)).replaceAll('_', ' ');
     const url = 'https://github.com/' + repo + '/blob/' + revision + '/' + path.split('/').map(encodeURIComponent).join('/');
-    return chunkLesson(lessonText(path, raw), title).map((chunk) => ({ ...chunk, topic, repo, url }));
+    return citedChunks(path, raw, title, url).map((chunk) => ({ ...chunk, topic, repo }));
   });
   const result = [];
   const seen = new Set();
-  const budget = 40;
   for (let row = 0; result.length < budget && documents.some((chunks) => row < chunks.length); row++) {
     for (const chunks of documents) {
       const chunk = chunks[row];

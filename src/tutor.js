@@ -1,6 +1,7 @@
+import { createHash } from 'node:crypto';
 import { topics } from './courses.js';
 import { createProgress } from './progress.js';
-import { createHash } from 'node:crypto';
+import { hasQuerySupport } from './retrieval.js';
 
 const letters = 'ABCD';
 const menu = [
@@ -95,19 +96,23 @@ export function createTutor({ retrieve, ai, maxSessions = 2000, progress = creat
   async function writeAnswer(input, sources, lesson) {
     const instruction = lesson
       ? 'Teach a short beginner-friendly lesson for the given topic, with practical context.'
-      : 'Answer the question concisely. If the excerpts do not support the answer, return {"text":""} instead.';
-    const answer = await generate(instruction + ' Every factual paragraph must cite its sources inline using [1] style citations. Use at most 1300 characters.', input, sources, answerSchema);
-    if (answer?.text === '' && !lesson) return { text: noSources };
-    if (validText(answer?.text, 1800)) {
-      const inlineRefs = [...answer.text.matchAll(/\[(\d+(?:\s*,\s*\d+)*)\]/g)]
-        .flatMap((match) => match[1].split(',').map(Number));
-      if (inlineRefs.length && inlineRefs.every((ref) => validRef(ref, sources))) {
-        return { text: answer.text + '\n\n*Sources*\n' + citations(sources, inlineRefs), sources };
+      : 'Answer the question concisely. If the question is ambiguous or the excerpts do not directly support the answer, return {"text":""} instead.';
+    const answer = await generate(instruction + ' Cite each paragraph inline, immediately after claims it supports, using [1] style citations. Do not include URLs or a source list. Separate paragraphs with blank lines and use at most 1300 characters.', input, sources, answerSchema);
+    const text = typeof answer?.text === 'string' ? answer.text.trim() : null;
+    if (text === '' && !lesson) return { text: noSources };
+    if (validText(text, 1800) && !/https?:\/\//i.test(text)) {
+      const paragraphs = text.split(/\n\s*\n/).map((paragraph) =>
+        [...paragraph.matchAll(/\[(\d+(?:\s*,\s*\d+)*)\]/g)]
+          .flatMap((match) => match[1].split(',').map(Number)));
+      if (paragraphs.every((refs) => refs.length && refs.every((ref) => validRef(ref, sources)))) {
+        return { text: text + '\n\n*Sources*\n' + citations(sources, paragraphs.flat()), sources };
       }
     }
 
-    const extracts = (lesson ? sources.filter((source) => !isLayout(source)) : sources).slice(0, lesson ? 3 : 2)
+    const extracts = sources.filter((source) => !isLayout(source) && (lesson || hasQuerySupport(input.question, source)))
+      .slice(0, lesson ? 3 : 2)
       .map((source) => ({ ...source, text: excerpt(source).slice(0, lesson ? 330 : 460) }));
+    if (!extracts.length && !lesson) return { text: noSources };
     const refs = extracts.map((_, index) => index + 1);
     return {
       text: '*From the curated courses* (extracts)\n\n' + refs.map((id) =>
