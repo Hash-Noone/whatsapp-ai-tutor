@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import { lessonText, chunkLesson } from '../src/chunks.js';
 import { courses } from '../src/courses.js';
 import { createRetriever } from '../src/retrieval.js';
+import { createProgress } from '../src/progress.js';
 import { createTutor } from '../src/tutor.js';
 import { splitMessage } from '../src/whatsapp.js';
+import { correctLetter } from './helpers.js';
 
 const sources = ['Retrieval', 'Generation', 'Evaluation'].map((title, i) => ({
   title, topic: 'rag', repo: 'owner/course', url: 'https://github.com/owner/course/blob/rev/' + i,
@@ -147,10 +149,12 @@ test('offline lesson shows every excerpt used in its quiz and excludes additiona
   const [lesson] = await reply('student', 'learn rag');
   assert(lesson.includes(sources[2].text));
   assert(!lesson.includes('Zebraindex'));
-  assert.match((await reply('student', 'ready'))[0], /Question 1\/3/);
-  await reply('student', 'B');
-  assert.match((await reply('student', 'C'))[1], /Question 3\/3/);
-  const [feedback, end] = await reply('student', 'D');
+  const [first] = await reply('student', 'ready');
+  assert.match(first, /Question 1\/3/);
+  const [, second] = await reply('student', correctLetter(first, sources));
+  const [, third] = await reply('student', correctLetter(second, sources));
+  assert.match(third, /Question 3\/3/);
+  const [feedback, end] = await reply('student', correctLetter(third, sources));
   assert(feedback.includes(sources[2].url));
   assert.match(end, /Quiz complete: 3\/3/);
 });
@@ -173,4 +177,132 @@ test('offline quizzes skip HTML layout tables rather than grading CSS terms', as
   const [lesson] = await reply('student', 'learn rag');
   assert.doesNotMatch(lesson, /<table|vertical-align/);
   assert.match((await reply('student', 'ready'))[0], /Question 1\/3/);
+});
+
+test('common WhatsApp answer formats and option text are graded; non-answers are not', async () => {
+  const ai = { async generate(prompt) {
+    if (!prompt.includes('multiple-choice')) return { text: 'RAG retrieves evidence [1].' };
+    return { questions: [1, 2, 3].map((id) => ({
+      question: 'Concept ' + id, options: ['Training', 'Retrieval', 'Monitoring', 'Evaluation'],
+      answer: 1, explanation: 'Retrieval comes first.', source: id,
+    })) };
+  } };
+  const { reply } = createTutor({ retrieve: async () => sources, ai });
+  for (const answers of [['b.', '(B)', 'answer b'], ['option B', 'b)', 'retrieval'], ["it's b", 'B!', 'my answer is b']]) {
+    await reply('student', 'quiz rag');
+    for (const answer of answers) assert.match((await reply('student', answer))[0], /Correct/, answer);
+  }
+  await reply('student', 'quiz rag');
+  assert.match((await reply('student', 'c)'))[0], /you chose \*C\*\. The answer is \*B\*/);
+  assert.match((await reply('student', 'score'))[0], /9\/10 answers correct[\s\S]*question 2\/3 \(0 correct so far\)/);
+});
+
+test('mid-quiz ready, questions, and topic switches keep the learner oriented', async () => {
+  const lookups = [];
+  const { reply } = createTutor({ retrieve: async (query) => {
+    lookups.push(query);
+    return sources;
+  } });
+  const [question] = await reply('student', 'quiz rag');
+  for (const command of ['ready', 'quiz']) {
+    assert.deepEqual(await reply('student', command), ['You’re in the middle of a quiz.', question]);
+  }
+  const [answer] = await reply('student', 'How does retrieval use an evidence corpus?');
+  assert.match(answer, /From the curated courses[\s\S]*RAG & production LLM apps quiz at question 1\/3 is paused\. Reply A, B, C or D/);
+  assert.match((await reply('student', correctLetter(question, sources)))[1], /Question 2\/3/);
+  assert.match((await reply('student', 'quiz agents'))[0], /^You left your RAG & production LLM apps quiz at question 2\/3\.\n\n\*AI agents · Question 1\/3/);
+  assert.match((await reply('student', 'learn chatbots'))[0], /^You left your AI agents quiz at question 1\/3\.\n\n\*Mini lesson: Chatbots/);
+  assert.equal(lookups.length, 4);
+});
+
+test('a pending lesson asks for ready on letters and quiz <same topic> takes the lesson quiz', async () => {
+  const progress = createProgress();
+  const { reply } = createTutor({ retrieve: async () => sources, progress });
+  await reply('student', 'learn rag');
+  assert.deepEqual(await reply('student', 'B'), ['Reply *ready* to start the RAG & production LLM apps quiz first.']);
+  const [question] = await reply('student', 'quiz rag');
+  assert.match(question, /^\*RAG & production LLM apps · Question 1\/3[\s\S]*\+\d+ XP\*\nDaily task complete: Finish 1 lesson/);
+  await reply('student', 'learn rag');
+  assert.doesNotMatch((await reply('student', 'quiz agents'))[0], /You left|XP/);
+});
+
+test('offline quizzes vary answer positions and avoid giveaways, markup, and overlapping options', async () => {
+  const passages = [
+    'Welcome to the course. A <a href="https://example.com">retriever</a> fetches candidate passages, then a reranker scores each passage against the query&nbsp;before generation.',
+    'Chunking splits long documents into overlapping windows so that embeddings capture local context. See https://example.com/chunking for details.',
+    'Hybrid search combines keyword matching with vector similarity, and evaluation measures recall on a labelled benchmark of questions.',
+    'Prompt templates such as <Instruction> <Context /> insert the retrieved context between instructions and the question so the generator grounds its answer.',
+  ].map((text, i) => ({ ...sources[0], title: 'Part ' + i, url: sources[0].url + i, text }));
+  const { reply } = createTutor({ retrieve: async () => passages });
+  let question = (await reply('student', 'quiz rag'))[0];
+  const positions = [];
+  for (let at = 0; at < 3; at++) {
+    const options = [...question.matchAll(/^[A-D]\. (.+)$/gm)].map(([, option]) => option);
+    assert.match(question, /Which term completes this course excerpt/);
+    assert.doesNotMatch(question, /<a|&nbsp;|https?:|____ to the course/);
+    assert(options.every((option) => /^[a-z-]+$/.test(option)), options.join());
+    const letter = correctLetter(question, passages);
+    const answer = options['ABCD'.indexOf(letter)];
+    assert(options.every((option) => option === answer || (!option.includes(answer) && !answer.includes(option))), options.join());
+    positions.push(letter);
+    const [feedback, next] = await reply('student', letter);
+    assert.match(feedback, new RegExp('The passage reads: “[^”]*\\*' + answer + '\\*'));
+    question = next;
+  }
+  assert.notDeepEqual(positions, ['B', 'C', 'D']);
+  const [lesson] = await createTutor({ retrieve: async () => passages.slice(3) }).reply('student', 'learn rag');
+  assert.match(lesson, /such as <Instruction> insert/);
+  assert(new Set(positions).size > 1);
+});
+
+test('offline lessons drop JSX components split across chunks so the lesson quiz still starts', async () => {
+  const fragment = { ...sources[0], title: 'Promo', text: 'href="https://academy.example/course"\n    level="Intermediate"\n    duration="5 hours"\n  />\n</CoursesSection>\n\n<CoursePromo\n  title="Explore All Courses"\n  icon={<CodeIcon />}\n/>' };
+  const tail = { ...sources[1], text: sources[1].text + '\n\n<CoursesSection title="Related">\n  <CourseCard\n    tag="Course"\n    description="Learn more."' };
+  const { reply } = createTutor({ retrieve: async () => [sources[0], fragment, tail, sources[2]] });
+  const [lesson] = await reply('student', 'learn rag');
+  assert.doesNotMatch(lesson, /href=|level=|\/>|<Course|Related/);
+  assert(lesson.includes(sources[2].text));
+  assert.match((await reply('student', 'ready'))[0], /Question 1\/3/);
+});
+
+test('a question about an option is answered instead of graded', async () => {
+  const { reply } = createTutor({ retrieve: async () => sources });
+  const [question] = await reply('student', 'quiz rag');
+  const option = question.match(/^A\. (.+)$/m)[1];
+  const [answer] = await reply('student', option + '?');
+  assert.doesNotMatch(answer, /Correct|Not quite/);
+  assert.match((await reply('student', 'score'))[0], /question 1\/3 \(0 correct/);
+});
+
+test('a lesson with too few usable extracts still leads into a quiz on the topic', async () => {
+  const fragment = { ...sources[0], title: 'Promo', text: '<CourseCard title="More" href="https://example.com" />' };
+  let calls = 0;
+  const { reply } = createTutor({ retrieve: async () => (calls++ ? sources : [sources[0], fragment]) });
+  await reply('student', 'learn rag');
+  assert.match((await reply('student', 'ready'))[0], /Question 1\/3/);
+});
+
+test('offline quizzes keep a shared term for the extract that has no other candidate', async () => {
+  const texts = [
+    'Our sharedterm and the vectorstore pair well in the big new app we all use each day.',
+    'We use a sharedterm in it as a key now and so on, by me, to go on and on for a bit.',
+    'A reranker step can sort the hits so the top one is the best we can get for you.',
+  ];
+  const { reply } = createTutor({ retrieve: async () => texts.map((text, i) => ({ ...sources[i], text })) });
+  assert.match((await reply('student', 'quiz rag'))[0], /Question 1\/3/);
+});
+
+test('offline excerpts keep prose that precedes code with attributes and comparisons', async () => {
+  const text = 'Explain the scoring step clearly before you code it. Call score(model="small") and keep results where a > b in the ranked list.';
+  const { reply } = createTutor({ retrieve: async () => [{ ...sources[0], text }] });
+  assert.match((await reply('student', 'What is scoring?'))[0], /Explain the scoring step/);
+});
+
+test('an option that is itself a question can be chosen by its text', async () => {
+  const ai = { generate: async () => ({ questions: [0, 1, 2].map((n) => ({
+    question: 'Which question does step ' + n + ' ask?', options: ['Is it relevant?', 'Is it fast?', 'Is it cheap?', 'Is it new?'],
+    answer: 0, explanation: 'Relevance first.', source: 1 })) }) };
+  const { reply } = createTutor({ retrieve: async () => sources, ai });
+  await reply('student', 'quiz rag');
+  assert.match((await reply('student', 'is it relevant?'))[0], /Correct/);
 });

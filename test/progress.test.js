@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createProgress, levels } from '../src/progress.js';
 import { createTutor } from '../src/tutor.js';
+import { correctLetter } from './helpers.js';
 
 test('the fifteen named levels are in order with strictly increasing XP gaps', () => {
   assert.deepEqual(levels.map(({ name }) => name), [
@@ -38,14 +39,15 @@ test('a failed final quiz XP save can be retried without skipping or double-coun
     repo: 'test/source', url: 'https://github.com/test/source',
   }));
   const { reply } = createTutor({ progress, retrieve: async () => sources });
-  await reply('student', 'quiz rag');
-  await reply('student', 'B');
-  await reply('student', 'C');
+  const [first] = await reply('student', 'quiz rag');
+  const [, second] = await reply('student', correctLetter(first, sources));
+  const [, third] = await reply('student', correctLetter(second, sources));
+  const last = correctLetter(third, sources);
   mkdirSync(path + '.tmp');
-  await assert.rejects(reply('student', 'D'), { code: 'EISDIR' });
+  await assert.rejects(reply('student', last), { code: 'EISDIR' });
   assert.match((await reply('student', 'profile'))[0], /10 total XP/);
   rmSync(path + '.tmp', { recursive: true });
-  assert.match((await reply('student', 'D'))[1], /Quiz complete: 3\/3/);
+  assert.match((await reply('student', last))[1], /Quiz complete: 3\/3/);
   assert.match((await reply('student', 'profile'))[0], /60 total XP/);
 });
 

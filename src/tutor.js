@@ -47,8 +47,25 @@ function citations(sources, refs) {
   }).join('\n\n');
 }
 
-function excerpt(source) {
-  return source.text.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/\s+/g, ' ').slice(0, 460);
+function truncate(text, max) {
+  if (text.length <= max) return text;
+  const cut = text.lastIndexOf(' ', max - 1);
+  return text.slice(0, cut > max / 2 ? cut : max - 1).replace(/[\s,;:]+$/, '') + '…';
+}
+
+function excerpt(source, max = 460) {
+  const text = source.text
+    .replace(/^\s*(?:[\w-]+=(?:"[^"]*"|\{[^{}]*\})\s*)+\/?>/, ' ')
+    .replace(/<[A-Za-z][^>]*$/, ' ')
+    .replace(/<[A-Za-z][\w.]*\s(?:[^<>{}]|\{[^{}]*\})*\/?>/g, ' ')
+    .replace(/!?\[\]\([^)]*\)|!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/<\/?[a-z][\w-]*(?:\s[^<>]*)?\/?>|<[A-Z][\w.]*(?:\s[^<>]*|\s*\/)>|<\/[A-Z][\w.]*>/g, ' ')
+    .replace(/&(?:[a-z]+|#\d+);/gi, ' ')
+    .replace(/\$(?:code|demo)_\w+|https?:\/\/\S+/g, ' ')
+    .replace(/\*\*/g, '')
+    .replace(/\s+/g, ' ').trim();
+  return truncate(text, max);
 }
 
 function questionText(quiz) {
@@ -63,7 +80,19 @@ function questionText(quiz) {
 
 const validText = (value, max) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
 const validRef = (value, sources) => Number.isInteger(value) && value >= 1 && value <= sources.length;
-const isLayout = ({ text }) => /^\s*<table\b/i.test(text);
+const isLayout = (source) => /^\s*<table\b/i.test(source.text) || (source.text.match(/\|/g) ?? []).length >= 6 ||
+  excerpt(source, 330).length < 60;
+const choicePattern = /^(?:(?:my\s+)?(?:answer|option|choice)(?:\s+is)?\s*|i\s+(?:choose|pick|think(?:\s+it'?s)?)\s+|it'?s\s+)?[([]?([a-d])[)\].:!]?$/i;
+
+function parseChoice(command, item) {
+  const letter = command.match(choicePattern)?.[1];
+  if (letter) return letter.toUpperCase();
+  const index = item.options.findIndex((option) => normalize(option) === normalize(command));
+  if (index < 0 || (command.endsWith('?') && !item.options[index].trim().endsWith('?'))) return null;
+  return letters[index];
+}
+
+const position = (quiz) => topics[quiz.topic] + ' quiz at question ' + (quiz.at + 1) + '/' + quiz.questions.length;
 function activityRevision(session) {
   const { quiz, lesson } = session ?? {};
   const activity = quiz ? {
@@ -107,7 +136,7 @@ export function createTutor({ retrieve, ai, maxSessions = 2000, progress = creat
     }
 
     const extracts = (lesson ? sources.filter((source) => !isLayout(source)) : sources).slice(0, lesson ? 3 : 2)
-      .map((source) => ({ ...source, text: excerpt(source).slice(0, lesson ? 330 : 460) }));
+      .map((source) => ({ ...source, text: excerpt(source, lesson ? 330 : 460) }));
     const refs = extracts.map((_, index) => index + 1);
     return {
       text: '*From the curated courses* (extracts)\n\n' + refs.map((id) =>
@@ -118,7 +147,7 @@ export function createTutor({ retrieve, ai, maxSessions = 2000, progress = creat
 
   async function startQuiz(session, topic, sources) {
     const response = await generate(
-      'Write exactly 3 distinct multiple-choice questions that test concepts explicitly supported by the source excerpts. Use plausible incorrect options, avoid mentioning source numbers in questions, and vary the correct position. Return {"questions":[{"question":"...","options":["...","...","...","..."],"answer":0,"explanation":"...","source":1}]}. answer is a zero-based option index and source is a one-based source ID.',
+      'Write exactly 3 distinct multiple-choice questions that test concepts explicitly supported by the source excerpts. Make incorrect options plausible to a learner who skimmed the material and similar in length and detail to the correct one. Do not mention source numbers, "the sources", or "the text" in questions, and vary the correct position. Return {"questions":[{"question":"...","options":["...","...","...","..."],"answer":0,"explanation":"...","source":1}]}. answer is a zero-based option index and source is a one-based source ID.',
       { topic: topics[topic] }, sources, quizSchema);
     const valid = response?.questions?.length === 3 && Array.isArray(response.questions) &&
       response.questions.every((item) => validText(item?.question, 420) &&
@@ -144,7 +173,7 @@ export function createTutor({ retrieve, ai, maxSessions = 2000, progress = creat
     session.correct += Number(correct);
     session.answered++;
     quiz.at++;
-    const feedback = (correct ? '✓ Correct!' : 'Not quite. The answer is *' + letters[item.answer] + '*.') +
+    const feedback = (correct ? '✓ Correct!' : 'Not quite — you chose *' + choice + '*. The answer is *' + letters[item.answer] + '*.') +
       '\n' + item.options[item.answer] + '\n\n' + item.explanation + ' [' + item.source + ']\n\n' +
       citations(quiz.sources, [item.source]);
     if (quiz.at < quiz.questions.length) return [feedback, questionText(quiz)];
@@ -173,7 +202,8 @@ export function createTutor({ retrieve, ai, maxSessions = 2000, progress = creat
       .map(([slug, title]) => '• ' + slug + ' — ' + title).join('\n') +
       '\n\nTry learn rag or quiz agents.'];
     if (command === 'score' || command === 'progress') {
-      return ['*Your progress*\n' + session.correct + '/' + session.answered + ' answers correct\n' + session.completed + ' quizzes completed'];
+      return ['*Your progress*\n' + session.correct + '/' + session.answered + ' answers correct\n' + session.completed + ' quizzes completed' +
+        (session.quiz ? '\nIn progress: ' + position(session.quiz) + ' (' + session.quiz.correct + ' correct so far)' : '')];
     }
     if (command === 'level' || command === 'profile') return [progress.profile(id)];
     if (command === 'daily') return [progress.daily(id)];
@@ -182,34 +212,48 @@ export function createTutor({ retrieve, ai, maxSessions = 2000, progress = creat
       progress.reset(id);
       return ['Progress cleared.', menu];
     }
-    if (session.quiz && /^[a-d]$/i.test(command)) return grade(session, command.toUpperCase(), award);
-    if (session.lesson && ['ready', 'quiz'].includes(command)) {
+    const choice = session.quiz && parseChoice(command, session.quiz.questions[session.quiz.at]);
+    if (choice) return grade(session, choice, award);
+    if (session.quiz && ['ready', 'quiz'].includes(command)) return ['You’re in the middle of a quiz.', questionText(session.quiz)];
+    const match = command.match(/^(learn|quiz)(?:\s+(.+))?$/);
+    const topic = match && resolveTopic(match[2] ?? '');
+    if (session.lesson && (['ready', 'quiz'].includes(command) || (match?.[1] === 'quiz' && topic === session.lesson.topic))) {
       const { topic, sources } = session.lesson;
       if (!session.lesson.completed) {
         session.lesson.completed = true;
         award('lesson');
       }
-      return [await startQuiz(session, topic, sources)];
+      const started = await startQuiz(session, topic, sources);
+      if (session.quiz) return [started];
+      const fresh = await retrieve(topics[topic], topic);
+      return [fresh.length ? await startQuiz(session, topic, fresh) : started];
     }
-    const match = command.match(/^(learn|quiz)(?:\s+(.+))?$/);
     if (match) {
-      const topic = resolveTopic(match[2] ?? '');
       if (!topic) return ['Choose a topic from topics, then send ' + match[1] + ' <topic>.'];
       const sources = await retrieve(topics[topic], topic);
       if (!sources.length) return [noSources];
-      if (match[1] === 'quiz') return [await startQuiz(session, topic, sources)];
+      const left = session.quiz ? 'You left your ' + position(session.quiz) + '.\n\n' : '';
+      if (match[1] === 'quiz') {
+        const previous = session.quiz;
+        const started = await startQuiz(session, topic, sources);
+        return [(session.quiz !== previous ? left : '') + started];
+      }
       const lesson = await writeAnswer({ topic: topics[topic] }, sources, true);
       session.quiz = null;
       session.lesson = { topic, sources: lesson.sources, text: lesson.text };
-      return ['*Mini lesson: ' + topics[topic] + '*\n\n' + lesson.text +
+      return [left + '*Mini lesson: ' + topics[topic] + '*\n\n' + lesson.text +
         '\n\nReply *ready* to take the quiz on this lesson.'];
     }
     if (command === 'ready') return ['Start with learn <topic>, or try quiz <topic> to go straight to testing.'];
     if (session.quiz && command.length <= 3) return ['Please answer A, B, C or D', questionText(session.quiz)];
-    if (/^[a-d]$/i.test(command)) return ['No active question. Send quiz <topic> or type topics.'];
+    if (choicePattern.test(command)) {
+      return [session.lesson ? 'Reply *ready* to start the ' + topics[session.lesson.topic] + ' quiz first.'
+        : 'No active question. Send quiz <topic> or type topics.'];
+    }
     award('question');
     const sources = await retrieve(text);
-    return [sources.length ? (await writeAnswer({ question: text }, sources, false)).text : noSources];
+    const answer = sources.length ? (await writeAnswer({ question: text }, sources, false)).text : noSources;
+    return [session.quiz ? answer + '\n\n_Your ' + position(session.quiz) + ' is paused. Reply A, B, C or D to continue._' : answer];
   }
 
   return {
@@ -244,24 +288,49 @@ export function createTutor({ retrieve, ai, maxSessions = 2000, progress = creat
   };
 }
 
+const genericWords = new Set(('course lesson lessons chapter chapters module modules section sections notebook ' +
+  'following example examples should before after between through without within another because ' +
+  'already always different important information however really things something welcome putting ' +
+  'access available create created looking simple simply started learn learning across having include ' +
+  'includes contains provides multiple recent previous matters changing understand sometimes several ' +
+  'additional potentially usually actually instead whether others during possible capable').split(' '));
+const fallbackDistractors = ['deployment', 'classification', 'evaluation', 'tokenization', 'optimization', 'monitoring'];
+
+function hash(text) {
+  let value = 0;
+  for (const char of text) value = (value * 31 + char.charCodeAt(0)) >>> 0;
+  return value;
+}
+
 function fallbackQuiz(sources) {
+  const samples = sources.map((source) => isLayout(source) ? null : excerpt(source, 330));
+  const terms = samples.map((sample) => sample ? [...new Set((sample.match(/(?<![\w-])[a-z][a-z-]{5,}(?![\w-])/g) ?? [])
+    .filter((word) => !genericWords.has(word) && !word.endsWith('-') && !word.endsWith('ly')))] : []);
+  const spread = (word) => terms.filter((list) => list.includes(word)).length;
   const questions = [];
   const used = new Set();
-  for (const [index, source] of sources.entries()) {
-    if (isLayout(source)) continue;
-    const sample = excerpt(source).slice(0, 330);
-    const candidates = [...new Set(sample.match(/\b[A-Za-z][a-z-]{5,}\b/g) ?? [])];
-    const word = candidates.find((candidate) => !used.has(candidate.toLowerCase()));
-    if (!word || sample.length < 60) continue;
-    used.add(word.toLowerCase());
-    const distractors = ['deployment', 'classification', 'evaluation', 'tokenization', 'optimization', 'monitoring']
-      .filter((option) => option !== word.toLowerCase()).slice(0, 3);
-    const answer = (index + 1) % 4;
-    distractors.splice(answer, 0, word);
-    const blank = sample.replace(new RegExp('\\b' + word + '\\b', 'gi'), '____');
+  for (const [index, sample] of samples.entries()) {
+    if (!sample || sample.length < 60) continue;
+    const scarce = (word) => terms.some((list, other) => other > index && list.includes(word) &&
+      list.filter((candidate) => !used.has(candidate)).length === 1);
+    const word = terms[index].filter((candidate) => !used.has(candidate))
+      .sort((a, b) => scarce(a) - scarce(b) || spread(b) - spread(a) || b.length - a.length)[0];
+    if (!word) continue;
+    used.add(word);
+    const inSample = (option) => new RegExp('\\b' + option + '\\b', 'i').test(sample);
+    const options = [...new Set([...terms.flatMap((list, other) => other === index ? [] : list), ...fallbackDistractors])]
+      .filter((option) => !option.includes(word) && !word.includes(option) && !inSample(option))
+      .sort((a, b) => Number(b.slice(-2) === word.slice(-2)) - Number(a.slice(-2) === word.slice(-2)))
+      .slice(0, 3);
+    if (options.length < 3) continue;
+    const answer = hash(word + sample) % 4;
+    options.splice(answer, 0, word);
+    const pattern = new RegExp('\\b' + word + '\\b', 'gi');
+    const sentence = sample.split(/(?<=[.!?])\s+/).find((part) => new RegExp('\\b' + word + '\\b', 'i').test(part)) ?? sample;
     questions.push({
-      question: 'Which term completes this course excerpt?\n\n“' + blank + '”',
-      options: distractors, answer, explanation: 'This is how the course phrases the concept in the cited passage.', source: index + 1,
+      question: 'Which term completes this course excerpt?\n\n“' + sample.replace(pattern, '____') + '”',
+      options, answer, source: index + 1,
+      explanation: 'The passage reads: “' + truncate(sentence, 240).replace(pattern, (found) => '*' + found + '*') + '”',
     });
     if (questions.length === 3) break;
   }
