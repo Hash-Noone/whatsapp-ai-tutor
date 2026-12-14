@@ -26,17 +26,37 @@ const actions = {
 const dayMs = 86_400_000;
 const currentLevel = (xp) => levels.findLastIndex((level) => xp >= level.xp);
 
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+const isCount = (value) => Number.isSafeInteger(value) && value >= 0;
+
+function loadProgress(path) {
+  if (!path) return {};
+  let data;
+  try {
+    data = readFileSync(path, 'utf8');
+  } catch (error) {
+    if (error.code === 'ENOENT') return {};
+    throw error;
+  }
+
+  const invalid = () => new Error('Invalid progress store. Restore it from a valid backup before restarting.');
+  let saved;
+  try {
+    saved = JSON.parse(data);
+  } catch {
+    throw invalid();
+  }
+  if (!isObject(saved) || !Object.values(saved).every((user) =>
+    isObject(user) && isCount(user.xp) && isCount(user.streak) && user.streak > 0 &&
+    Number.isSafeInteger(user.day) && isObject(user.counts) && Object.values(user.counts).every(isCount))) {
+    throw invalid();
+  }
+  return saved;
+}
+
 export function createProgress({ path, timeZone = 'Africa/Lagos', now = () => new Date() } = {}) {
   const dates = new Intl.DateTimeFormat('en', { timeZone, year: 'numeric', month: 'numeric', day: 'numeric' });
-  let saved = {};
-  if (path) {
-    try {
-      saved = JSON.parse(readFileSync(path, 'utf8'));
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
-    }
-  }
-  const users = new Map(Object.entries(saved).filter(([, user]) => user.xp > 0));
+  const users = new Map(Object.entries(loadProgress(path)).filter(([, user]) => user.xp > 0));
 
   function persist() {
     if (!path) return;
@@ -44,6 +64,19 @@ export function createProgress({ path, timeZone = 'Africa/Lagos', now = () => ne
     const temporary = path + '.tmp';
     writeFileSync(temporary, JSON.stringify(Object.fromEntries([...users].filter(([, user]) => user.xp > 0))), { mode: 0o600 });
     renameSync(temporary, path);
+  }
+
+  function save(id, user) {
+    const previous = users.get(id);
+    if (user) users.set(id, user);
+    else users.delete(id);
+    try {
+      if (user?.xp > 0 || previous?.xp > 0) persist();
+    } catch (error) {
+      if (previous) users.set(id, previous);
+      else users.delete(id);
+      throw error;
+    }
   }
 
   function today() {
@@ -91,14 +124,7 @@ export function createProgress({ path, timeZone = 'Africa/Lagos', now = () => ne
       }
     }
     user.xp += gain;
-    users.set(id, user);
-    try {
-      if (user.xp > 0) persist();
-    } catch (error) {
-      if (previous) users.set(id, previous);
-      else users.delete(id);
-      throw error;
-    }
+    save(id, user);
     const level = currentLevel(user.xp);
     return [
       gain ? '*+' + gain + ' XP*' : '',
@@ -143,8 +169,7 @@ export function createProgress({ path, timeZone = 'Africa/Lagos', now = () => ne
       }), 'Tasks reset at midnight (' + timeZone + ').'].join('\n');
     },
     reset(id) {
-      const user = users.get(id);
-      if (users.delete(id) && user.xp > 0) persist();
+      save(id);
     },
   };
 }
